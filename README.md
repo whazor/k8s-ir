@@ -57,7 +57,7 @@ jobs:
   integration:
     runs-on: ubuntu-24.04
     steps:
-      - uses: whazor/k8s-ir@v0.1.0
+      - uses: whazor/k8s-ir@v0.1.1
         with:
           image: registry.k8s.io/e2e-test-images/busybox:1.37.0-1
       - run: |
@@ -73,7 +73,7 @@ after the job. Self-hosted runners must already permit user namespaces.
 Use only trusted workloads. The loopback API allows anonymous requests.
 
 For other CI systems, install the [amd64 package](packaging/) with
-`sudo apt-get install ./k8s-ir_0.1.0_amd64.deb` and run the following
+`sudo apt-get install ./k8s-ir_0.1.1_amd64.deb` and run the following
 as one user.
 
 ```bash
