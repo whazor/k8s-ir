@@ -4,7 +4,7 @@ Guides | storage
 
 Initialize a database once, then let several tests change their own copies. Bazel caches the steps that produce each volume.
 
-## Try two branches
+## Try two isolated claims
 
 ```bash
 bazel test //tests/volume:branches --nocache_test_results --test_output=all
@@ -39,9 +39,47 @@ k8s_volume_operation(
 )
 ```
 
-Pass `volumes = {"default/data": ":seed"}` and `snapshot = "@conformance_images"` to [k8s_ir_test](testing.html#declare-a-fixture). Create a matching `k8s-ir-local` claim in the test. The first claim consumes the restore. Replacing the Pod keeps the data. Recreating the claim starts empty.
+## Reuse a previous volume
+
+Point `parent` at a volume or a completed recipe. Bazel reuses the same layer files without running a copy action.
+
+```starlark
+k8s_volume(name = "from_seed", parent = ":seed")
+```
+
+Pass `volumes = {"default/left": ":from_seed", "default/right": ":seed"}` and `snapshot = "@conformance_images"` to [k8s_ir_test](testing.html#declare-a-fixture). Create matching `k8s-ir-local` claims in the test. Each claim gets its own writable mount, even if both point directly at `:seed`. Replacing a Pod keeps the data. Recreating a claim starts empty.
+
+Use `k8s_run(parent = ":initialized", name = "migrated", src = "migrate.sh")` to save a change for later tests. The recipe inherits its parent's image and mounts. Writes made inside a test disappear when the test ends.
+
+## Copy blocks during a test
+
+Set `block_cow = True` on the test or recipe that mounts a seeded volume. This is useful when many tests each write a few pages of a large database file. The default OverlayFS backend is simpler for small files and works without `/dev/fuse`.
+
+```starlark
+load("//build:state.bzl", "k8s_run")
+
+k8s_run(
+    name = "changed",
+    parent = ":migrated",
+    src = "update.sh",
+    block_cow = True,
+)
+```
+
+The same option works on `k8s_test`, `k8s_browser_test`, `k8s_ir_test` and `k8s_volume_test`. Choose it independently for each consumer. Both backends read and write the same Bazel archives.
+
+The IR helper runs one single-threaded FUSE process per claim. It reads clean pages from shared files and writes private 4 KiB pages to sparse files. OverlayFS handles directory changes and deletions. The helper needs read and write access to `/dev/fuse` on the runner. A missing device fails the action.
+
+On ext4, a PostgreSQL update used 504 KiB in the writable directory with block copying and 18.63 MiB with the default backend. Median warm time from checkpoint restore to a verified SQL query was about 0.28 seconds for both. Run the comparisons locally with
+
+```bash
+bazel test --jobs=2 --nocache_test_results --test_output=all //tests/volume:block_cow //tests/volume:volume_cow
+bazel test --jobs=2 --local_test_jobs=1 --runs_per_test=5 --test_output=all //tests/state:left //tests/state:cow
+```
 
 ## PostgreSQL example
+
+For new application tests, use the [reusable Bazel rules](fixtures.html#build-a-postgresql-fixture) to reuse a prepared PostgreSQL volume in the Market list browser test.
 
 ```bash
 bazel test //:volume_graph --nocache_test_results
@@ -52,6 +90,8 @@ The graph initializes PostgreSQL, installs VectorChord and migrates a photos tab
 
 ## Cache boundaries
 
-Each action unpacks distinct ancestors once and mounts read-only lower layers under private writable directories. Only the changes become a new archive. OverlayFS copies the entire modified file on first write, even for a one-byte edit.
+Each action mounts read-only ancestors under private writable directories. A saved recipe compares copied-up files with their ancestors in 4 KiB blocks. It writes changed blocks when that takes less space than the full file. Bazel tracks the entire chain, so a child archive needs its parents for replay.
+
+Expanding a cached delta uses a filesystem reflink when available, then applies the changed blocks and verifies the result. On ext4, cold expansion copies the file. Checkpoint tests reuse expanded layers locally. The default backend can also copy a whole file on first write. Enabling `block_cow` avoids this second copy while the test runs.
 
 Use synthetic data. Archives and action logs can enter the configured remote cache. See `tests/volume/README.md` for the WAL size comparison and supported file types.

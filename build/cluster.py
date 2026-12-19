@@ -76,7 +76,7 @@ def main():
         return run(stack)
 
 
-def run(stack):
+def run(stack, volume_parents=None):
     split = sys.argv.index("--")
     server, kubectl, test, *catalog = sys.argv[1:split]
     tmp = Path(os.environ["TEST_TMPDIR"])
@@ -95,7 +95,7 @@ def run(stack):
             subprocess.run([sys.executable, "-B", prepare, index, store] + ([only] if only else []), check=True)
         if seeds := env.get("K8S_IR_VOLUMES"):
             from volume import restore
-            restore(stack, store, json.loads(seeds))
+            restore(stack, store, json.loads(seeds), volume_parents)
         env["K8S_IR_IMAGES"] = str(store)
         cluster.update(K8S_IR_IMAGES=str(store), K8S_IR_NETWORK=env.get("K8S_IR_NETWORK", "rootless"))
     log = None

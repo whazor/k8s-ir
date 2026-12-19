@@ -163,7 +163,8 @@ check:
   br i1 %matches, label %omit, label %fail
 omit:
   %zero = icmp eq i64 %v, 0
-  %optional = icmp uge i32 %flags, 64
+  %omit_bit = and i32 %flags, 64
+  %optional = icmp ne i32 %omit_bit, 0
   %empty = and i1 %optional, %zero
   br i1 %empty, label %loop, label %convert
 convert:
@@ -218,7 +219,15 @@ assign:
 store:
   %map = icmp eq i32 %kind, 8
   %mode = and i32 %flags, 48
-  br i1 %map, label %entry_pair, label %format
+  br i1 %map, label %entry_pair, label %embedded
+embedded:
+  %inline_bit = and i32 %flags, 128
+  %flatten = icmp ne i32 %inline_bit, 0
+  br i1 %flatten, label %inline, label %format
+inline:
+  %merge = call i32 @c_json_object_update(ptr %obj, ptr %val)
+  call void @c_json_decref(ptr %val)
+  br label %check_rc
 entry_pair:
   %dest = call ptr @container(ptr %obj, ptr %name, i1 true)
   %k = call ptr @c_json_object_get(ptr %val, ptr @key)
@@ -250,10 +259,25 @@ array:
   %z = call i32 @c_json_array_append_new(ptr %list, ptr %val)
   br label %check_rc
 check_rc:
-  %rc = phi i32 [%m, %pair_ok], [%a, %single], [%z, %array]
+  %rc = phi i32 [%merge, %inline], [%m, %pair_ok], [%a, %single], [%z, %array]
   %good = icmp eq i32 %rc, 0
   br i1 %good, label %loop, label %fail
 finish:
+  %union = icmp eq ptr %table, @pb_IntOrString
+  br i1 %union, label %int_or_string, label %complete
+int_or_string:
+  %discriminator = call ptr @c_json_object_get(ptr %obj, ptr @f_IntOrString_1)
+  %variant = call i64 @c_json_integer_value(ptr %discriminator)
+  %known_variant = icmp ult i64 %variant, 2
+  br i1 %known_variant, label %choose_variant, label %fail
+choose_variant:
+  %numeric = icmp eq i64 %variant, 0
+  %member = select i1 %numeric, ptr @f_IntOrString_2, ptr @f_IntOrString_3
+  %part = call ptr @c_json_object_get(ptr %obj, ptr %member)
+  %result = call ptr @c_json_incref(ptr %part)
+  call void @c_json_decref(ptr %obj)
+  ret ptr %result
+complete:
   ret ptr %obj
 fail:
   call void @c_json_decref(ptr %obj)
@@ -261,11 +285,6 @@ fail:
 }
 
 @magic = private constant [4 x i8] c"k8s\00"
-@secret = private constant [7 x i8] c"Secret\00"
-@configmap = private constant [10 x i8] c"ConfigMap\00"
-@crd = private constant [25 x i8] c"CustomResourceDefinition\00"
-@delete = private constant [14 x i8] c"DeleteOptions\00"
-
 ; Decode runtime.Unknown only when the prefix is present. A malformed or
 ; unsupported envelope falls through to JSON validation, which rejects it.
 define ptr @protobuf_json(ptr %body, i32 %n) {
@@ -314,22 +333,10 @@ identify:
   %ok = icmp ne ptr %kind, null
   br i1 %ok, label %choose, label %discard
 choose:
-  %cr = call i32 @c_strcmp(ptr %kind, ptr @crd)
-  %del = call i32 @c_strcmp(ptr %kind, ptr @delete)
-  %is_crd = icmp eq i32 %cr, 0
-  %is_delete = icmp eq i32 %del, 0
-  %other = or i1 %is_crd, %is_delete
-  %sec = call i32 @c_strcmp(ptr %kind, ptr @secret)
-  %is_secret = icmp eq i32 %sec, 0
-  %cm = call i32 @c_strcmp(ptr %kind, ptr @configmap)
-  %is_configmap = icmp eq i32 %cm, 0
-  %core = or i1 %is_secret, %is_configmap
-  %recognized = or i1 %other, %core
+  %schema = call ptr @schema_for(ptr %kind)
+  %recognized = icmp ne ptr %schema, null
   br i1 %recognized, label %convert, label %discard
 convert:
-  %fallback = select i1 %is_crd, ptr @pb_CustomResourceDefinition, ptr @pb_DeleteOptions
-  %core_schema = select i1 %is_secret, ptr @pb_Secret, ptr @pb_ConfigMap
-  %schema = select i1 %core, ptr %core_schema, ptr %fallback
   %len = extractvalue %wire %r, 2
   %obj = call ptr @decode(ptr %schema, ptr %bytes, i64 %len, i32 0, ptr %budget)
   %parsed = icmp ne ptr %obj, null

@@ -2,3 +2,5 @@ exports_files(["embed.py", "sqlite_program.py"])
 
 exports_files(["cluster.sh", "cluster.py"])
 exports_files(["volume.py", "operation.py", "overlay.py"])
+exports_files(["memory.py", "process.py", "recipe.py"])
+exports_files(["browser.py"])

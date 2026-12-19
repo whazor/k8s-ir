@@ -1,0 +1,7 @@
+body pre:has(> code.cm-source){background:#1e2024;color:#f7f7f5;border-radius:10px}
+.cm-source .cm-comment{color:#acb5c3;font-style:italic}
+.cm-source :is(.cm-keyword,.cm-meta,.cm-operator){color:#e1acff}
+.cm-source :is(.cm-string,.cm-string-2,.cm-quote){color:#b4e49f}
+.cm-source :is(.cm-builtin,.cm-def,.cm-variable-2){color:#85d6ff}
+.cm-source :is(.cm-number,.cm-atom,.cm-attribute){color:#ffb179}
+.cm-source :is(.cm-property,.cm-tag,.cm-variable-3){color:#86ded2}

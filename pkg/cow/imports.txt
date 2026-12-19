@@ -1,0 +1,67 @@
+fuse_main_fn
+prctl
+constant PR_SET_PDEATHSIG
+constant SIGKILL
+field fuse_operations init
+getenv
+chdir
+umask
+_exit
+field fuse_operations getattr
+field fuse_operations mkdir
+field fuse_operations unlink
+field fuse_operations rmdir
+field fuse_operations rename
+field fuse_operations link
+field fuse_operations chmod
+field fuse_operations chown
+field fuse_operations truncate
+field fuse_operations open
+field fuse_operations read
+field fuse_operations write
+field fuse_operations statfs
+field fuse_operations release
+field fuse_operations fsync
+field fuse_operations readdir
+field fuse_operations create
+field fuse_operations utimens
+field fuse_file_info fh
+field fuse_file_info flags
+field dirent d_name
+constant EIO
+constant ENODATA
+constant ENOMEM
+constant O_ACCMODE
+constant O_CREAT
+constant O_EXCL
+constant O_RDWR
+constant O_TRUNC
+constant AT_FDCWD
+__errno_location
+open
+close
+stat
+statvfs
+chmod
+chown
+mkdir
+unlink
+rmdir
+renameat2
+link
+utimensat
+opendir
+closedir
+readdir
+fgetxattr
+ftruncate
+fsync
+pread
+pwrite
+lseek
+constant SEEK_END
+calloc
+free
+strcmp
+strdup
+tsearch

@@ -1,4 +1,4 @@
-load("@tools//:paths.bzl", "BPF_CLANG", "LLVM")
+load("@tools//:paths.bzl", "BPF_CLANG", "CLANG", "EVENT", "EVENT_DEV", "LLVM", "PQ", "PQ_DEV")
 load("@docs_tools//:tools.bzl", "PYTHON")
 load("@guest_tools//:tools.bzl", "HTTPD")
 load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
@@ -26,3 +26,20 @@ genrule(
           LLVM + "/bin " + BPF_CLANG + "/bin/clang $(location @guest_kubectl//file) $@",
     tags = ["no-remote"],
 )
+
+genrule(
+    name = "market_server",
+    srcs = ["market.c"],
+    outs = ["market-server"],
+    cmd = """
+        {cc}/bin/clang -O2 -Wall -Werror $< -o $@ \
+          -I{ed}/include -I{pd}/include -L{event}/lib -L{pq}/lib \
+          -Wl,-rpath,{event}/lib:{pq}/lib -levent -lpq
+    """.format(cc = CLANG, ed = EVENT_DEV, pd = PQ_DEV, event = EVENT, pq = PQ),
+    executable = True,
+    visibility = ["//tests/market:__pkg__"],
+    tags = ["manual", "no-remote"],
+)
+
+exports_files(["BUILD.bazel", "market.c", "market.html"], visibility = ["//tests/market:__pkg__", "//docs:__pkg__"])
+exports_files(["preview.js"], visibility = ["//tests/market:__pkg__"])

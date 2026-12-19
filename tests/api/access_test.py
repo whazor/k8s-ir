@@ -17,13 +17,15 @@ api(path, token="unknown", expected=401)
 api(path, token=reader, expected=403)
 api(path, "POST", {"metadata": {"name": "a"}}, 201, admin)
 role = {"metadata": {"name": "read"}, "rules": [
-    {"verbs": ["get"], "apiGroups": [""], "resources": ["configmaps"], "resourceNames": ["a"]}]}
+    {"verbs": ["get", "list"], "apiGroups": [""], "resources": ["configmaps"], "resourceNames": ["a"]}]}
 binding = {"metadata": {"name": "allow"},
            "roleRef": {"apiGroup": "rbac.authorization.k8s.io", "kind": "Role", "name": "read"},
            "subjects": [{"kind": "User", "name": "reader"}]}
 api(scoped + "/roles", "POST", role, 201, admin)
 api(scoped + "/rolebindings", "POST", binding, 201, admin)
 assert api(path + "/a", token=reader)["metadata"]["name"] == "a"
+api(path + "?fieldSelector=metadata.name%3Db", token=reader, expected=403)
+assert [o["metadata"]["name"] for o in api(path + "?fieldSelector=metadata.name%3Da", token=reader)["items"]] == ["a"]
 api(path, token=reader, expected=403)
 api(path + "/b", token=reader, expected=403)
 review = "/apis/authorization.k8s.io/v1/selfsubjectaccessreviews"

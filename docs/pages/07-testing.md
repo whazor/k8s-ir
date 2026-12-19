@@ -6,6 +6,8 @@ Give each case a separate target, fresh cluster and independent cache entry. A f
 
 ## Choose a fixture
 
+For tests that share a migrated database or a prepared API server, follow [Reusable Bazel fixtures](fixtures.html).
+
 Bazel discovers files ending in `_test.py` inside these packages.
 
 | Directory | Cluster setup |
@@ -55,6 +57,16 @@ subprocess.run([os.environ["KUBECTL"], "get", "nodes"], check=True)
 ```
 
 The runner waits for `/readyz` before calling the script. It also exposes `K8S_IR_URL` and `K8S_IR_PID`. Tests that restart the server themselves use `k8s_ir_process_test`.
+
+## Test a browser against a restored database
+
+```bash
+bazel test //tests/market:browser
+```
+
+The [Market fixture](fixtures.html) restores an initialized database and starts separate PostgreSQL and Market Pods. Playwright drives Chromium through the website's sandboxed iframe and message channel. It adds an item, checks it off, reloads to verify the change, then removes it and reloads again.
+
+Bazel gets Playwright and Chromium from Nix. The test opens the preview through the Market Service inside the cluster network, so it skips the website's VM boot sequence.
 
 ## Control cache reuse
 

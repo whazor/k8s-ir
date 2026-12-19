@@ -1,0 +1,39 @@
+load("//build:memory.bzl", "k8s_memory_snapshot", "k8s_memory_test")
+
+k8s_memory_snapshot(
+    name = "seed",
+    tags = ["manual"],
+    setup = "seed.sh",
+)
+
+k8s_memory_snapshot(
+    name = "migrated",
+    tags = ["manual"],
+    parent = ":seed",
+    setup = "migrate.py",
+    data = ["//tests:client.py"],
+)
+
+[k8s_memory_test(
+    name = branch,
+    snapshot = ":seed" if branch == "original" else ":migrated",
+    src = "branch.py",
+    args = [branch],
+    data = ["//tests:client.py"],
+    size = "small",
+) for branch in ["original", "left", "right"]]
+
+k8s_memory_test(
+    name = "smoke",
+    snapshot = ":migrated",
+    src = "//tests/api:smoke_test.py",
+    data = ["//tests:client.py"],
+    size = "small",
+)
+
+test_suite(
+    name = "memory",
+    tests = [":original", ":left", ":right", ":smoke"],
+    tags = ["manual"],
+    visibility = ["//:__pkg__"],
+)

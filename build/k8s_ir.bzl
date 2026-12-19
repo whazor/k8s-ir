@@ -1,7 +1,8 @@
 """Bazel integration tests against a private, disposable k8s-ir server."""
 
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
-load("@tools//:paths.bzl", "OPENSSL", "PYTHON", "TEST_PATH")
+load("@tools//:paths.bzl", "CRIU", "OPENSSL", "PYTHON", "TEST_PATH")
+load("//build:state_info.bzl", "ImageInfo", "StateInfo", "merge_volumes")
 
 def k8s_ir_test(
         name,
@@ -9,6 +10,7 @@ def k8s_ir_test(
         images = None,
         layers = None,
         volumes = {},
+        block_cow = False,
         snapshot = None,
         nix_image = None,
         tls = False,
@@ -44,9 +46,14 @@ def k8s_ir_test(
         catalog = snapshot + "//:store/catalog.json"
         data = data + [catalog, snapshot + "//:inputs.json"]
         settings["K8S_IR_SNAPSHOT"] = "$(location %s)" % catalog
+    if block_cow and not volumes:
+        fail("block_cow needs a restored volume")
     if volumes:
         settings["K8S_IR_VOLUMES"] = json.encode({claim: "$(locations %s)" % seed for claim, seed in volumes.items()})
         data = data + [Label("//build:volume.py"), Label("//build:overlay.py")] + depset(volumes.values()).to_list()
+        if block_cow:
+            data = data + [Label("//pkg/cow:cow")]
+            settings["K8S_IR_COW"] = "$(location //pkg/cow:cow)"
     if nix_image:
         prepare = Label("//tools/nix:prepare.py")
         data = data + [prepare, nix_image]
@@ -78,44 +85,104 @@ def k8s_ir_process_test(name, src, data = [], args = [], env = {}, tags = [], **
     )
 
 def _volume_impl(ctx):
-    outputs = [ctx.actions.declare_file(ctx.label.name + "." + name + ".tar.gz") for name in ctx.attr.names]
+    base = ctx.attr.parent[StateInfo] if ctx.attr.parent else None
+    if base and not (ctx.file.src or ctx.attr.command):
+        if base.memory or not base.volumes:
+            fail("k8s_volume needs a volume or a k8s_run as its parent")
+        # A new claim gets its own upper at mount time. There is no layer
+        # to materialize until a recipe writes to it.
+        return [
+            DefaultInfo(files = depset(transitive = base.volumes.values())),
+            OutputGroupInfo(**base.volumes),
+            base,
+        ]
+    volumes = merge_volumes(base, ctx.attr.seeds)
+    mounts = dict(base.mounts) if base else {}
+    mounts.update(ctx.attr.mounts)
+    names = volumes.keys() or ["empty"]
+    image = ctx.attr.prepared[ImageInfo] if ctx.attr.prepared else (base.image if base else None)
+    local_only = bool(ctx.attr.process) or (base and base.local_only) or any([
+        target[StateInfo].local_only for target in ctx.attr.seeds.values() if StateInfo in target
+    ])
     inputs = [ctx.file._volume, ctx.file._overlay]
-    groups = {name: depset([output]) for name, output in zip(ctx.attr.names, outputs)}
+    if ctx.attr.process:
+        if not image or image.uid != 0 or "/checkpoint" not in mounts.values():
+            fail("Process snapshots need a prepared UID 0 image and a /checkpoint volume")
+        inputs.append(ctx.file._process)
+    outputs = [ctx.actions.declare_file(ctx.label.name + "." + name + ".tar.gz") for name in names]
+    groups = {name: depset([output]) for name, output in zip(names, outputs)}
     args = [PYTHON + "/bin/python3", "-B", ctx.file._volume.path]
-    if ctx.file.src:
-        runner = [ctx.file._server, ctx.file._kubectl, ctx.file._operation, ctx.file._prepare, ctx.file.images]
-        inputs += runner + [ctx.file.src, ctx.file._cluster] + ctx.files.layers
+    if ctx.file.src or ctx.attr.command:
+        if not volumes or sorted(volumes) != sorted(mounts):
+            fail("Each claim needs a mount and a volume")
+        runner = [ctx.file._server, ctx.file._kubectl, ctx.file._operation]
+        if image:
+            inputs += image.inputs
+        else:
+            if not ctx.file.images:
+                fail("k8s_run needs an explicit image or a parent k8s_run with an image")
+            runner += [ctx.file._prepare, ctx.file.images]
+        ref = image.ref if image else ctx.attr.image
+        inputs += runner + [ctx.file._cluster] + ctx.files.src + ctx.files.layers + ctx.files.data
         seeds = {}
-        for name, dep in ctx.attr.seeds.items():
-            parent = dep[DefaultInfo].files
+        for name, parent in volumes.items():
             inputs += parent.to_list()
             seeds["default/" + name] = [seed.path for seed in parent.to_list()]
             groups[name] = depset(transitive = [parent, groups[name]])
         args.append(json.encode({
             "runner": [f.path for f in runner],
-            "image": ctx.attr.image,
+            "image": ref,
+            "process": ctx.attr.process,
+            "snapshot": image.catalog.path if image else None,
             "seeds": seeds,
-            "outputs": {"default/" + name: f.path for name, f in zip(ctx.attr.names, outputs)},
-            "pod": {"image": ctx.attr.image, "mounts": ctx.attr.mounts, "src": ctx.file.src.path, "uid": ctx.attr.uid},
+            "outputs": {"default/" + name: f.path for name, f in zip(names, outputs)},
+            "pod": {
+                "image": ref,
+                "mounts": mounts,
+                "src": ctx.file.src.path if ctx.file.src else None,
+                "command": ([PYTHON + "/bin/python3", "-B", "/tmp/inputs/process.py",
+                             CRIU + "/bin/criu", ctx.attr.process] if ctx.attr.process else []) + ctx.attr.command,
+                "data": [f.path for f in ctx.files.data] + ([ctx.file._process.path] if ctx.attr.process else []),
+                "uid": image.uid if image else ctx.attr.uid,
+            },
         }))
     else:
         args += ["empty", outputs[0].path]
+    env = {"PATH": TEST_PATH}
+    requirements = {"no-remote-exec": "1"}
+    if ctx.attr.block_cow:
+        inputs.append(ctx.executable._cow)
+        env["K8S_IR_COW"] = ctx.executable._cow.path
+        # /dev/fuse must be visible inside the private mount namespace.
+        requirements["no-sandbox"] = "1"
     ctx.actions.run(
         executable = args[0],
         arguments = args[1:],
         inputs = depset(inputs),
         outputs = outputs,
-        env = {"PATH": TEST_PATH},
-        execution_requirements = {"no-remote-exec": "1"},
+        env = env,
+        execution_requirements = {"local": "1", "no-remote": "1"} if local_only else requirements,
         mnemonic = "K8sVolume",
         progress_message = "Building volume snapshot %{label}",
     )
-    return [DefaultInfo(files = depset(transitive = groups.values())), OutputGroupInfo(**groups)]
+    return [
+        DefaultInfo(files = depset(transitive = groups.values())),
+        OutputGroupInfo(**groups),
+        StateInfo(local_only = local_only, memory = None, volumes = groups, mounts = mounts, image = image,
+                  images = {image.ref: image} if image else {}),
+    ]
 
 _volume = rule(
     implementation = _volume_impl,
     attrs = {
-        "names": attr.string_list(mandatory = True),
+        "parent": attr.label(providers = [StateInfo]),
+        "block_cow": attr.bool(),
+        "_cow": attr.label(default = "//pkg/cow:cow", executable = True, cfg = "exec"),
+        "prepared": attr.label(providers = [ImageInfo]),
+        "command": attr.string_list(),
+        "process": attr.string(values = ["", "dump", "restore"]),
+        "_process": attr.label(default = "//build:process.py", allow_single_file = True),
+        "data": attr.label_list(allow_files = True),
         "seeds": attr.string_keyed_label_dict(allow_files = True),
         "mounts": attr.string_dict(),
         "image": attr.string(),
@@ -133,9 +200,22 @@ _volume = rule(
     },
 )
 
-def k8s_volume(name, **kwargs):
-    """Produce an empty filesystem snapshot."""
-    _volume(name = name, names = ["empty"], **kwargs)
+def k8s_volume(name, parent = None, **kwargs):
+    """Start empty or reuse a previous volume's immutable layers without copying."""
+    if kwargs.get("block_cow"):
+        fail("Set block_cow on the recipe or test that mounts the volume")
+    _volume(name = name, parent = parent, **kwargs)
+
+def k8s_run(name, image = None, parent = None, volumes = {}, mounts = {}, src = None, command = [], **kwargs):
+    """Run a Pod against named volumes, inheriting image and mounts from a previous operation."""
+    if kwargs.get("process") and src:
+        fail("Use command for process snapshots")
+    if bool(src) == bool(command):
+        fail("Choose exactly one script or command")
+    if not image and not parent:
+        fail("Supply an image or inherit one from a parent operation")
+    _volume(name = name, prepared = image, parent = parent, seeds = volumes, mounts = mounts,
+            src = src, command = command, **kwargs)
 
 def k8s_volume_operation(name, volumes, mounts, image, images, layers, src, uid = 0, **kwargs):
     """Run a shell recipe in one Pod. Each claim name selects an output group."""
@@ -143,7 +223,6 @@ def k8s_volume_operation(name, volumes, mounts, image, images, layers, src, uid 
         fail("volumes and mounts must have the same nonempty set of claim names")
     _volume(
         name = name,
-        names = volumes.keys(),
         seeds = volumes,
         mounts = mounts,
         image = image,

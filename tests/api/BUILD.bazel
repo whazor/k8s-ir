@@ -2,6 +2,8 @@ load("//build:k8s_ir.bzl", "k8s_ir_process_test", "k8s_ir_test")
 
 package(default_visibility = ["//tests:__pkg__"])
 
+exports_files(["smoke_test.py"], visibility = ["//tests/memory:__pkg__"])
+
 [k8s_ir_test(
     name = src.removesuffix("_test.py"),
     src = src,

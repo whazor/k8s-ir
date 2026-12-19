@@ -1,0 +1,74 @@
+load("//build:browser.bzl", "k8s_browser_test")
+load("//build:state.bzl", "k8s_checkpoint", "k8s_image", "k8s_native_image", "k8s_run", "k8s_volume")
+
+k8s_image(
+    name = "postgres",
+    ref = "ghcr.io/cloudnative-pg/postgresql:17.6",
+    snapshot = "@cnpg_images",
+    uid = 26,
+)
+
+k8s_volume(name = "empty")
+
+k8s_run(
+    name = "initialized",
+    image = ":postgres",
+    volumes = {"postgres": ":empty"},
+    mounts = {"postgres": "/data/postgres"},
+    src = "initdb.sh",
+    tags = ["manual"],
+)
+
+k8s_checkpoint(
+    name = "db",
+    manifests = ["namespace.yaml"],
+    volumes = {"market/postgres": ":initialized"},
+    tags = ["manual"],
+)
+
+k8s_native_image(
+    name = "market",
+    ref = "demo/market:1",
+    entrypoint = "//website:market_server",
+    files = {
+        "/opt/k8s/market.html": "//website:market.html",
+        "/opt/k8s/preview.html": "preview.html",
+        "/opt/k8s/preview.js": "//website:preview.js",
+    },
+    tags = ["manual"],
+)
+
+k8s_checkpoint(
+    name = "preview",
+    parent = ":db",
+    images = [":market"],
+    tags = ["manual"],
+)
+
+k8s_browser_test(
+    name = "browser",
+    parent = ":preview",
+    manifests = ["postgres.yaml", "market.yaml"],
+    namespace = "market",
+    service = "market",
+    src = "market.spec.cjs",
+    size = "small",
+)
+
+filegroup(
+    name = "diagram_sources",
+    srcs = [
+        "BUILD.bazel",
+        "initdb.sh",
+        "namespace.yaml",
+        "postgres.yaml",
+        "market.yaml",
+        "preview.html",
+        "market.spec.cjs",
+        "//website:BUILD.bazel",
+        "//website:market.c",
+        "//website:market.html",
+        "//website:preview.js",
+    ],
+    visibility = ["//docs:__pkg__"],
+)

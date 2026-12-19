@@ -8,5 +8,8 @@ SELECT s.id,json_object('type','ADDED','object',json(CASE WHEN s.print_pods THEN
        SELECT 1 FROM json_each(o.doc,'$.metadata.labels') l
        WHERE l.key=term.value->>'$.name' AND (term.value->>'$.choices' IS NULL
           OR instr(','||(term.value->>'$.choices')||',',','||l.value||',')))));
+-- End the initial WatchList even when no objects matched the selector.
+SELECT id,json_object('type','BOOKMARK','object',json(bookmark))||char(10)
+ FROM streams WHERE cursor IS NULL AND bookmark IS NOT NULL;
 SELECT * FROM notifications;
-UPDATE streams SET cursor=(SELECT rv FROM revision);
+UPDATE streams SET bookmark=NULL,cursor=(SELECT rv FROM revision);

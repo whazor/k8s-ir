@@ -1,0 +1,26 @@
+load("@tools//:paths.bzl", "OPENSSL")
+load("//build:state.bzl", "k8s_checkpoint", "k8s_image", "k8s_test")
+
+MANAGER = "ghcr.io/cloudnative-pg/cloudnative-pg:1.31.0"
+POSTGRES = "ghcr.io/cloudnative-pg/postgresql:17.6"
+
+k8s_image(name = "manager", ref = MANAGER, snapshot = "@cnpg_images")
+k8s_image(name = "db", ref = POSTGRES, snapshot = "@cnpg_images", uid = 26)
+
+k8s_checkpoint(
+    name = "installed",
+    setup = "install.py",
+    images = [":manager", ":db"],
+    data = ["@cnpg_install//file"],
+    tags = ["manual"],
+)
+
+k8s_test(
+    name = "operator",
+    parent = ":installed",
+    src = "operator_test.py",
+    args = [OPENSSL + "/bin/openssl", MANAGER, POSTGRES],
+    data = ["//tests:client.py", "@cnpg_operator//:bin/manager_amd64"],
+    users = ["system:admin", "system:serviceaccount:default:pg"],
+    size = "medium",
+)

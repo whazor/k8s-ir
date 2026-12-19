@@ -1,0 +1,38 @@
+<figure class="fixture-graph" id="fixture-graph" aria-label="Market browser test dependencies">
+  <div class="fixture-flow">
+    <div class="fixture-folder">
+      <div class="folder-name"><svg aria-hidden="true" viewBox="0 0 24 20"><path fill="#edac38" d="M1 4Q1 2 3 2H10L13 5H21Q23 5 23 7V17H1Z"/><rect x="1" y="7" width="22" height="12" rx="2" fill="#ffce65"/></svg>Market list</div>
+      <div class="fixture-files"><button type="button" data-type="BZL" data-source="BUILD.bazel">BUILD.bazel</button></div>
+      <div class="fixture-files"><button type="button" data-type="YML" data-source="namespace.yaml">namespace.yaml</button></div>
+      <div class="fixture-files"><button type="button" data-type="C" data-source="market.c">market.c</button></div>
+      <div class="fixture-files"><button type="button" data-type="HTML" data-source="market.html">market.html</button></div>
+      <div class="fixture-files"><button type="button" data-type="JS" data-source="market.spec.cjs">market.spec.cjs</button></div>
+    </div>
+    <button type="button" data-source="initialized initdb.sh postgres empty" class="fixture-node init">
+      <small>:postgres + :empty</small>
+      <b>:initialized</b> k8s_run
+    </button>
+    <button type="button" data-source="db namespace.yaml" class="fixture-node database">
+      <b>:db</b> k8s_checkpoint
+      <small>Cached API + PostgreSQL volume</small>
+    </button>
+    <button type="button" data-source="//website:market_server market.c" class="fixture-node server">
+      <b>:market_server</b> genrule
+      <small>Compile Market list</small>
+    </button>
+    <button type="button" data-source="market market.html preview.html preview.js" class="fixture-node combined">
+      <b>:market</b> k8s_native_image
+      <small>Server + preview files</small>
+    </button>
+    <div class="fixture-bypass" aria-hidden="true"><i></i></div>
+    <button type="button" data-source="preview market.yaml postgres.yaml" class="fixture-node preview">
+      <b>:preview</b> k8s_checkpoint
+      <small>Database fixture + Market image</small>
+    </button>
+    <button type="button" data-source="browser market.spec.cjs" class="fixture-node browser">
+      <svg class="icon" aria-hidden="true"><use href="assets/icons.svg#test"/></svg>
+      <b>:browser</b> k8s_browser_test
+      <small>Playwright in Chromium</small>
+    </button>
+  </div>
+</figure>

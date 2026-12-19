@@ -208,8 +208,19 @@ define i1 @runtime(ptr %db, ptr %base, i1 %checking) {
   %setup_ok = and i1 %ok, %registered
   br i1 %setup_ok, label %configured, label %fail
 configured:
-  br i1 %checking, label %done, label %config
-config:
+  br i1 %checking, label %done, label %configure
+configure:
+  %configured_ok = call i1 @runtime_configure(ptr %db, ptr %base)
+  ret i1 %configured_ok
+done:
+  ret i1 true
+fail:
+  ret i1 false
+}
+
+; A restored test server has its SQL functions already. Open only the
+; branch's catalog, pidfile watcher and child reaper after restore.
+define i1 @runtime_configure(ptr %db, ptr %base) {
   %path = call ptr @c_getenv(ptr @bundle_env)
   %unset = icmp eq ptr %path, null
   %dir = call ptr @c_getenv(ptr @images_env)

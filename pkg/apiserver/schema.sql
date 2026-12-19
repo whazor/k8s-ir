@@ -57,7 +57,7 @@ INSERT INTO watchable VALUES
  ('controllerrevisions'),('daemonsets'),('replicationcontrollers'),('flowschemas'),('prioritylevelconfigurations'),
  ('runtimeclasses'),('ingressclasses'),('ingresses'),('certificatesigningrequests'),
  ('persistentvolumes'),('persistentvolumeclaims'),('storageclasses'),('csinodes'),('csidrivers'),('csistoragecapacities'),('volumeattachments'),
- ('customresourcedefinitions'), ('pods'),('secrets'),('configmaps'),('serviceaccounts'),('leases'),
+ ('nodes'),('roles'),('rolebindings'),('customresourcedefinitions'), ('pods'),('secrets'),('configmaps'),('serviceaccounts'),('leases'),
  ('priorityclasses'),('endpoints'),('poddisruptionbudgets'),
  ('jobs'),('statefulsets'),('deployments'),('replicasets'),('services'),('endpointslices'),('mutatingwebhookconfigurations'),('validatingwebhookconfigurations');
 
@@ -123,16 +123,18 @@ CREATE TEMP VIEW options AS
 WITH pairs AS (
  SELECT substr(value,1,instr(value,'=')-1) AS key,
         substr(value,instr(value,'=')+1) AS val
- FROM operation,json_each('['||replace(json_quote(query),'&','","')||']')
+ FROM route,json_each('['||replace(json_quote(query),'&','","')||']')
 ), decoded AS (
  SELECT max(val) FILTER(WHERE key='watch') AS watching,
+ max(val) FILTER(WHERE key='sendInitialEvents') AS initial,
+ max(val) FILTER(WHERE key='allowWatchBookmarks') AS bookmarks,
  cast(max(val) FILTER(WHERE key='resourceVersion') AS INTEGER) AS since,
  replace(replace(replace(replace(replace(replace(replace(replace(
  max(val) FILTER(WHERE key='labelSelector'),'%3D','='),'%28','('),'%29',')'),
  '%2C',','),'%2F','/'),'+',' '),'%20',' '),'==','=') AS label,
  replace(replace(max(val) FILTER(WHERE key='fieldSelector'),'%3D','='),'%2F','/') AS field FROM pairs
 )
-SELECT watching IS 'true' AS stream,since,nullif(label,'') AS key,
+SELECT watching IS 'true' AS stream,initial IS 'true' AS send_initial,bookmarks IS 'true' AS allow_bookmarks,since,nullif(label,'') AS key,
  (SELECT json_group_array(json_object(
     'name',CASE WHEN instr(value,' in (') THEN substr(value,1,instr(value,' in (')-1)
                 WHEN instr(value,'=') THEN substr(value,1,instr(value,'=')-1) ELSE value END,

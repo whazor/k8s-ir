@@ -1,0 +1,9 @@
+// Kubernetes apimachinery wire wrappers with scalar JSON representations.
+message Quantity {
+  optional string string = 1;
+}
+message IntOrString {
+  optional int64 type = 1;
+  optional int32 intVal = 2;
+  optional string strVal = 3;
+}

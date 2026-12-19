@@ -32,20 +32,20 @@ def _registry(ctx):
             catalog[ref] = dict(digest = pin, config = parts[0], layers = parts[1:])
 
     for name, digest in ctx.attr.binaries.items():
-        path = "fluxcd/" + name
+        path = ctx.attr.binary_registry + "/" + name
         ctx.download("https://ghcr.io/token?service=ghcr.io&scope=repository:" + path + ":pull", output = "token.json")
         token = json.decode(ctx.read("token.json"))["token"]
         ctx.delete("token.json")
         layer = name + ".tar.gz"
         ctx.download("https://ghcr.io/v2/" + path + "/blobs/sha256:" + digest, output = layer,
                      sha256 = digest, headers = {"Authorization": "Bearer " + token})
-        ctx.extract(layer, output = "bin", stripPrefix = "usr/local/bin")
+        ctx.extract(layer, output = "bin", stripPrefix = ctx.attr.binary_prefix)
         ctx.delete(layer)
     ctx.file("images.json", json.encode(catalog))
     ctx.file("BUILD.bazel", """
-exports_files(["images.json", "chart/manifest.json"])
-filegroup(name = "layers", srcs = glob(["blobs/*"]), visibility = ["//visibility:public"])
-filegroup(name = "controllers", srcs = glob(["bin/*"], allow_empty = True) + glob(["chart/*"]), visibility = ["//visibility:public"])
+exports_files(["images.json"] + glob(["chart/manifest.json", "bin/*"], allow_empty = True))
+filegroup(name = "layers", srcs = glob(["blobs/*"], allow_empty = True), visibility = ["//visibility:public"])
+filegroup(name = "controllers", srcs = glob(["bin/*"], allow_empty = True) + glob(["chart/*"], allow_empty = True), visibility = ["//visibility:public"])
 """)
 
 registry_assets = repository_rule(
@@ -53,5 +53,7 @@ registry_assets = repository_rule(
     attrs = {
         "images": attr.string_dict(),
         "binaries": attr.string_dict(),
+        "binary_registry": attr.string(default = "fluxcd"),
+        "binary_prefix": attr.string(default = "usr/local/bin"),
     },
 )

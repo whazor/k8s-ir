@@ -552,8 +552,8 @@ INSERT INTO queued_pods SELECT * FROM queued_pods WHERE EXISTS(
 -- end-write
 -- Internal status zero hands the open connection to the LLVM stream dispatcher.
 INSERT INTO output SELECT CASE WHEN resource NOT IN watchable THEN 405
- WHEN since>0 AND since<(SELECT floor FROM history_floor) THEN 410
- WHEN since>0 AND since<(SELECT min(rv) FROM changes) AND (SELECT min(seq) FROM changes)>1 THEN 410 ELSE 0 END,
+ WHEN NOT send_initial AND since>0 AND since<(SELECT floor FROM history_floor) THEN 410
+ WHEN NOT send_initial AND since>0 AND since<(SELECT min(rv) FROM changes) AND (SELECT min(seq) FROM changes)>1 THEN 410 ELSE 0 END,
  '{"kind":"Status","apiVersion":"v1","status":"Failure"}'
  FROM operation,options WHERE code=200 AND method=1 AND name IS NULL AND stream;
 COMMIT;

@@ -1,0 +1,97 @@
+/* Shared by the article and the fixtures guide. */
+:where(.fixture-graph,.fixture-source),:where(.fixture-graph,.fixture-source) *{box-sizing:border-box}
+:where(.fixture-graph,.fixture-source) button{font:inherit;letter-spacing:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;display:flex;align-items:center;justify-content:center}
+:where(.fixture-graph,.fixture-source) svg.icon{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+.fixture-source{padding:0;border-radius:14px}
+.fixture-source::backdrop{background:#12141d55;backdrop-filter:blur(3px)}
+
+/* Static dependency graph for //tests/market. Rows align each input with its consumer. */
+.fixture-graph{margin:0;border:1px solid var(--line);border-radius:14px;container-type:inline-size}
+.fixture-graph b{font:650 14px var(--mono);color:var(--ink)}
+.fixture-flow{
+  --wire:color-mix(in srgb,var(--muted) 65%,var(--paper));--gap-x:9cqi;--gap-y:30px;
+  display:grid;grid-template-columns:32% var(--gap-x) 1fr 5%;grid-template-rows:32px repeat(5,auto var(--gap-y)) auto;
+  padding:18px 3%;border-radius:14px;
+  background:radial-gradient(var(--line) .85px,transparent 1px) center/16px 16px var(--wash);
+  text-align:center;font:13px/1.45 var(--mono)
+}
+.fixture-folder,.fixture-node{
+  align-content:center;background:var(--paper);color:var(--muted);
+  border:1px solid color-mix(in srgb,var(--line),var(--muted) 20%);border-radius:10px;
+  box-shadow:0 2px 3px #00000006
+}
+.fixture-folder{grid-area:1/1/13/2;display:grid;grid-template-rows:subgrid;font:12px Inter,sans-serif;color:var(--ink)}
+.folder-name{display:flex;align-items:center;gap:7px;background:var(--wash);padding:8px 14px;border-bottom:1px solid var(--line);font:600 13px var(--mono)}
+.folder-name svg{width:18px}
+
+.fixture-files{position:relative;display:flex;align-items:center;justify-content:space-evenly;gap:6px;padding:8px 0}
+.fixture-files:nth-child(3){grid-row:4}
+.fixture-files:nth-child(4){grid-row:6}
+.fixture-files:nth-child(5){grid-row:8}
+.fixture-files:last-child{grid-row:12}
+.fixture-files:before{content:"";position:absolute;left:100%;width:var(--gap-x);border-top:2px solid var(--wire)}
+.fixture-files:after{content:"";position:absolute;left:calc(100% + var(--gap-x) - 6px);border:5px solid transparent;border-left:7px solid var(--wire);border-right:0}
+.fixture-files button{display:block;position:relative;white-space:nowrap;letter-spacing:-.02em}
+.fixture-files button:before{
+  content:"";display:block;width:27px;height:34px;margin:0 auto 7px;border-radius:3px;
+  background:linear-gradient(45deg,#aebaca 50%,transparent 51%) top right/9px 9px no-repeat,
+    linear-gradient(225deg,transparent 6.4px,#edf3fb 6.5px,#cbd6e5)
+}
+.fixture-files button:after{
+  content:attr(data-type);white-space:nowrap;position:absolute;top:15px;left:calc(50% - 17px);width:26px;
+  background:var(--badge,#49566d);color:white;border-radius:3px;font:750 9px/14px Inter,sans-serif
+}
+.fixture-files [data-type=BZL]{--badge:#268451}
+.fixture-files [data-type=C]{--badge:#2566b2}
+.fixture-files [data-type=HTML]{--badge:#b83f28}
+.fixture-files [data-type=JS]{--badge:#7653bc}
+
+.fixture-node{position:relative;grid-column:3;padding:10px 4px}
+.fixture-node small{display:block;color:var(--body);font:13px/1.4 Inter,sans-serif;margin-top:3px}
+.fixture-node.init{grid-row:2}
+.fixture-node.init small{font:12px var(--mono);margin:0 0 5px}
+.fixture-node.database{grid-row:4}
+.fixture-node.server{grid-row:6}
+.fixture-node.combined{grid-row:8}
+.init:after,.server:after,.combined:after,.fixture-node.preview:after{content:"";position:absolute;top:100%;left:calc(50% - 1px);height:calc(var(--gap-y) + 2px);background:var(--wire);width:2px}
+.init:before,.server:before,.combined:before,.fixture-node.preview:before{content:"";position:absolute;bottom:calc(0px - var(--gap-y) - 1px);left:calc(50% - 5px);border:5px solid transparent;border-top:7px solid var(--wire);border-bottom:0}
+.folder-name{border-radius:10px 10px 0 0}
+.fixture-node.preview{grid-row:10}
+.fixture-node.browser{grid-row:12;background:var(--tint);border-color:var(--orange)}
+.fixture-node.browser :is(b,svg){color:var(--accent)}
+.fixture-node.browser .icon{display:block;margin:0 auto 5px;width:23px;height:23px}
+.fixture-bypass{grid-area:4/4/11/5;display:grid;grid-template-rows:subgrid;position:relative}
+.fixture-bypass:before,.fixture-bypass:after{content:"";border:solid var(--wire);border-width:2px 2px 0 0;align-self:end;height:50%;border-radius:0 10px 0 0}
+.fixture-bypass:after{grid-row:7;align-self:start;transform:scaleY(-1)}
+.fixture-bypass i{grid-row:2/7;border-right:2px solid var(--wire)}
+@container (max-width:620px){
+  .fixture-flow{--gap-x:6cqi;padding:12px 2%;font-size:12px}
+  .fixture-files{flex-wrap:wrap}
+  .fixture-node b{display:block;font-size:13px}
+  .fixture-node small{font-size:12px;text-wrap:balance}
+  .folder-name{padding:5px 0;justify-content:center;gap:3px;font-size:11px}
+  .fixture-files button{font-size:11px}
+}
+@container (max-width:365px){
+  .fixture-flow{font-size:11px}
+  .folder-name svg{display:none}
+  .fixture-files button{font-size:10px;white-space:normal}
+}
+.fixture-flow button.fixture-node{display:block}
+.fixture-flow button:hover,.fixture-flow button[aria-expanded=true]{color:var(--accent)}
+.fixture-flow .fixture-node:is(:hover,[aria-expanded=true]){border-color:var(--orange)}
+.fixture-source{background:#1e2024;color:#f7f7f5;box-shadow:0 12px 48px #10131d33;border:1px solid #444852;overflow:hidden}
+.fixture-source[open]{display:flex;flex-direction:column;position:fixed;inset:auto;margin:0;width:min(540px,95vw);max-height:52dvh;z-index:6}
+.fixture-source:modal{inset:0;margin:auto;width:min(850px,95vw);max-height:84dvh}
+.fixture-source .source-stack{overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
+.fixture-source .source-bar{position:sticky;top:0;display:flex;align-items:center;justify-content:space-between;padding:5px 48px 5px 16px;background:#282b31;border-bottom:1px solid #393d45;color:#ffad7d;font:13px/1.5 var(--mono)}
+.fixture-source button{padding:6px;color:#c4c9d2;border-radius:5px}
+.fixture-source button:hover{background:#383d45;color:#fff}
+.fixture-source .source-bar span{display:flex;flex-wrap:wrap;overflow-wrap:anywhere}
+.fixture-source .source-bar button[aria-pressed]{font:inherit}
+.fixture-source .source-bar button[aria-pressed=true]{color:#ffad7d;background:#383d45}
+.fixture-source .source-close{position:absolute;top:5px;right:12px;z-index:1}
+.fixture-source pre{margin:0;padding:14px 16px;white-space:pre;overflow:auto;tab-size:4;font:13px/1.6 var(--mono)}
+.fixture-source code{font:inherit}
+.fixture-source:not(:modal) .source-close{display:none}
+.fixture-source:not(:modal) .source-bar{padding-right:12px}

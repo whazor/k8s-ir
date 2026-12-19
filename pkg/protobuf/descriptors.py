@@ -28,7 +28,23 @@ for source in sys.argv[2:]:
 
 print(Path(sys.argv[1]).read_text())
 scalars = {"int32": 1, "int64": 1, "bool": 2, "string": 3, "bytes": 4, "double": 5}
-pending = ["ConfigMap", "Secret", "CustomResourceDefinition", "DeleteOptions", "TypeMeta"]
+roots = [
+    "ConfigMap", "Secret", "CustomResourceDefinition", "DeleteOptions", "Service",
+    "Pod", "Lease", "ServiceAccount", "Role", "RoleBinding", "PersistentVolumeClaim", "Job", "PodDisruptionBudget",
+]
+# Keep envelope dispatch and the set of emitted field tables in sync.
+for kind in roots:
+    print(f'@kind_{kind} = private constant [{len(kind)+1} x i8] c"{kind}\\00"')
+print("define internal ptr @schema_for(ptr %kind) {")
+previous = "null"
+for kind in roots:
+    print(f"  %cmp_{kind} = call i32 @c_strcmp(ptr %kind, ptr @kind_{kind})")
+    print(f"  %eq_{kind} = icmp eq i32 %cmp_{kind}, 0")
+    print(f"  %is_{kind} = select i1 %eq_{kind}, ptr @pb_{kind}, ptr {previous}")
+    previous = "%is_" + kind
+print(f"  ret ptr {previous}")
+print("}")
+pending = roots + ["TypeMeta"]
 seen = set()
 while pending:
     name = pending.pop()
@@ -42,7 +58,7 @@ while pending:
         symbol = f"@f_{name}_{number}"
         child = "null"
         flag = scalars.get(typ)
-        if typ == "Time":
+        if typ in ("Time", "MicroTime"):
             # Timestamps on object creation are assigned by the server.
             continue
         if flag is None:
@@ -53,10 +69,15 @@ while pending:
             flag = 6
         if repeat:
             flag |= 16
-        if name in ("JSON", "JSONSchemaPropsOrArray", "JSONSchemaPropsOrBool"):
+        if name in ("Quantity", "JSON", "JSONSchemaPropsOrArray", "JSONSchemaPropsOrBool"):
             flag |= 32
         if name in ("JSONSchemaProps", "ObjectMeta") and typ in ("string", "bool") and not repeat:
             flag |= 64
+        if typ == "string" and key in ("workingDir", "hostname", "nodeName", "clusterIP", "volumeName", "subPath", "subPathExpr", "serviceAccountName"):
+            flag |= 64
+        # Kubernetes embeds these protobuf messages inline in JSON.
+        if (typ, key) in (("VolumeSource", "volumeSource"), ("LocalObjectReference", "localObjectReference"), ("ProbeHandler", "handler")):
+            flag |= 128
         print(f'{symbol} = private constant [{len(key)+1} x i8] c"{key}\\00"')
         table[number] = f"%field {{ ptr {symbol}, i32 {flag}, ptr {child} }}"
     print(f"@pb_{name} = private constant [{size+1} x %field] [{', '.join(table)}]")

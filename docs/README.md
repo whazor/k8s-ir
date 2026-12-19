@@ -23,3 +23,11 @@ The first step goes here.
 
 Use one top-level heading and link to generated pages with relative URLs.
 Run `bazel test //docs:links` to check the pages, fragments, assets and search index.
+
+Code blocks use the self-hosted CodeMirror standalone highlighter shared
+with the website. Set a language on each Markdown fence. The source previews
+in the Bazel diagram use the files in `//tests/market:diagram_sources`.
+A diagram button's `data-source` starts with its rule or file. The remaining
+entries share a second pane that opens on the first related source.
+The docs generator extracts declarations from the
+Python-compatible subset of Starlark used in that BUILD file.

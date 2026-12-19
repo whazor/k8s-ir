@@ -27,7 +27,7 @@ reuse the five preceding build actions. Edit just `right.sh` and only
 bazel test //:volume_sizes --nocache_test_results --test_output=all
 ```
 
-This runs both PostgreSQL graphs and a file-level copy-up check. Each
+This runs both PostgreSQL graphs and a block replay check. Each
 operation prints the merged view, the writable upper directory and the
 compressed layer size. On a cache hit Bazel skips the operation. Sum the
 archive sizes under `bazel-bin/tests/volume` once per distinct file to measure
@@ -38,21 +38,59 @@ OCI images, Bazel overhead or unrelated temporary files.
 A local ext4 run measured the following sizes in MiB for one SQL update.
 The complete graph includes initialization, migration and both branches.
 
-| WAL segment | Merged branch | Upper files | Upper allocated | Compressed branch | Compressed graph |
+| WAL segment | Merged branch | Upper files | Upper allocated | Cached child | Cached graph |
 |---|---:|---:|---:|---:|---:|
-| 16 MiB (default) | 41.70 | 18.55 | 18.63 | 2.68 | 14.15 |
-| 1 MiB (comparison) | 30.70 | 3.55 | 3.63 | 0.62 | 7.94 |
+| 16 MiB (default) | 41.70 | 18.55 | 18.63 | 0.036 | 6.28 |
+| 1 MiB (comparison) | 30.70 | 3.55 | 3.63 | 0.036 | 5.98 |
 
-The previous full snapshots took 23.83 MiB compressed for the default
-graph. The 1 MiB variant changes only initdb's WAL segment size. The
+The previous file-level archives took 2.68 MiB per child and 14.15 MiB
+for the default graph. The 1 MiB variant changes only initdb's WAL segment size. The
 ordinary graph and Immich retain their original settings. PostgreSQL opens
 files for writing even during a read-only query, so include the disposable
 test's upper directories when estimating peak workspace usage.
 
 The file test changes a 4 KiB file alongside an untouched 256 MiB file,
-then changes one byte of the larger file. OverlayFS copies the entire
-modified file into the upper directory. It also checks that a deletion
-and a replaced directory remain hidden after replaying the layer.
+then changes one byte of the larger file. On ext4, OverlayFS copies the
+entire modified file into the upper directory. A separate one-byte edit
+in 8 MiB of seeded random data produced a 4,521-byte child archive versus
+8,391,514 bytes for the same upper directory stored as full files.
+The test checks deletions, replaced directories, resizing, checksum
+failures and isolation across cold and warm cache restores.
+
+## Live block copy-on-write
+
+Pass `block_cow = True` to the consuming test or recipe to use
+[`//pkg/cow:cow`](../../pkg/cow/filesystem.ll). The IR process runs in
+the runner's private mount namespace. It needs a usable `/dev/fuse`.
+Each mount keeps an in-memory page map and a sparse writable directory.
+The map lives for one mount. Saved recipes read the merged view before
+unmounting and produce the usual portable block archives.
+
+```sh
+bazel test --jobs=2 --nocache_test_results --test_output=all //tests/volume:volume_graph //tests/volume:volume_cow
+bazel test --jobs=2 --local_test_jobs=1 --runs_per_test=5 --nocache_test_results --test_output=all //tests/volume:block_cow //tests/state:left //tests/state:cow
+```
+
+Local ext4 results with the same parent data for each pair follow.
+Timings are medians of five runs. The PostgreSQL update uses the
+default 16 MiB WAL graph. The startup comparison uses the smaller
+checkpoint fixture in `tests/state` with warm local layers.
+
+| Measurement | OverlayFS | IR FUSE |
+|---|---:|---:|
+| 256 MiB file, one byte written and synced | 150.85 ms | 1.43 ms |
+| Private file allocation after that write | 256 MiB + 4 KiB | 8 KiB |
+| PostgreSQL update, private directory allocation | 18.63 MiB | 504 KiB |
+| Warm PVC mount | 4.4 ms | 7.0 ms |
+| Restore through first verified SQL read | 280.8 ms | 283.0 ms |
+
+Allocation includes filesystem metadata reported by `st_blocks`. It
+excludes shared expanded archives, their sparse metadata mirrors, and
+the helper process. The large-file timer starts just before opening for
+write and ends after fsync and close. Cold extraction and saving a new
+archive still scale with file size. Use this backend for disposable
+fixtures with small writes to large files. It requires a running helper
+per claim and provides no recovery of unsaved changes after a crash.
 
 ## Defining operations
 
@@ -76,7 +114,9 @@ k8s_volume_operation(
 )
 ```
 
-Use the result as input to another operation or `k8s_volume_test` with
+Use `k8s_volume(name = "copy", parent = ":initialized")` to name a copy
+without running a build action. Each claim gets its own writable mount.
+You can also use the result directly in another operation or `k8s_volume_test` with
 the same arguments. For an existing `k8s_ir_test` pass
 `volumes = {"dbms/pgdata": ":initialized"}` and create the matching
 `k8s-ir-local` PVC in the fixture. The first claim creation consumes the
@@ -91,8 +131,14 @@ requires rootless OverlayFS with userxattr and regular-file whiteout support.
 Bazel passes the complete ancestor chain as transitive inputs. Each distinct
 archive is extracted once within an action. Claims mount these shared,
 read-only lower layers under private writable upper directories. Separate
-Bazel actions each unpack their own inputs. Only the upper directory becomes
-a new compressed archive. Deletions and opaque directories are encoded as
+Bazel volume actions each unpack their own inputs. Checkpoint tests can reuse
+expanded layers in the local Bazel output base. Each new archive encodes
+modified files as 4 KiB blocks relative to an ancestor at the same path,
+falling back to full contents for new files and when the patch would be
+as large as the file. Snapshotting scans the copied-up files. Restore
+reflinks the base file where supported, otherwise copies it, applies the
+blocks and checks the resulting SHA-256 digest. The runner needs all
+ancestor archives to replay a child. Deletions and opaque directories are encoded as
 archive metadata. Only directories and regular files are supported. Modes are preserved,
 ownership maps to the runtime user, and archive timestamps are normalized.
 PostgreSQL generates internal identifiers and timestamps, so rebuilding a

@@ -1,0 +1,44 @@
+load("@tools//:paths.bzl", "BUSYBOX")
+load("//build:state.bzl", "k8s_checkpoint", "k8s_image", "k8s_run", "k8s_test", "k8s_volume")
+
+package(default_visibility = ["//:__pkg__"])
+
+PG = "ghcr.io/immich-app/postgres:14-vectorchord0.4.3-pgvectors0.2.0"
+
+k8s_image(name = "shell", ref = PG, snapshot = "@immich_images")
+k8s_volume(name = "empty")
+
+k8s_run(
+    name = "paused",
+    image = ":shell",
+    volumes = {"memory": ":empty"},
+    mounts = {"memory": "/checkpoint"},
+    process = "dump",
+    command = [BUSYBOX + "/bin/busybox", "sh", "/tmp/inputs/worker.sh"],
+    data = ["worker.sh"],
+    tags = ["manual"],
+)
+
+[k8s_run(
+    name = branch,
+    parent = ":paused",
+    process = "restore",
+    data = ["worker.sh"],
+    command = ["/bin/sh", "-ec", "echo " + branch + " > /checkpoint/branch"],
+    tags = ["manual"],
+) for branch in ["left", "right"]]
+
+k8s_checkpoint(
+    name = "results",
+    volumes = {"left": ":left", "right": ":right", "base": ":paused"},
+    tags = ["manual"],
+)
+
+k8s_test(
+    name = "branches",
+    parent = ":results",
+    src = "check.py",
+    args = [PG],
+    data = ["//build:operation.py"],
+    size = "small",
+)

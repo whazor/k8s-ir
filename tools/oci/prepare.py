@@ -69,21 +69,30 @@ def prepare(index, store, only=None, *, snapshot=False):
     if not store.is_absolute():
         raise ValueError("use an absolute, new directory")
     store.mkdir(mode=0o700)
-    (store / "scratch").mkdir(mode=0o700)
-    resolver = store / "resolv.conf"
-    resolver.write_text("nameserver 10.42.0.1\noptions attempts:1 timeout:2\n")
-    catalog = {}
+    images = {}
     for ref, parts in json.loads(index.read_text()).items():
         if only and ref != only:
             continue
         image = json.loads((index.parent / parts["config"]).read_text())
         if (image["os"], image["architecture"]) != ("linux", "amd64"):
             raise ValueError(f"unexpected image platform for {ref}")
-        config = image["config"]
-        uid, _, gid = (config.get("User") or "0").partition(":")
+        images[ref] = (parts["digest"], image["config"])
         root = store / parts["digest"]
         root.mkdir()
         unpack(root, [index.parent / part for part in parts["layers"]])
+    if only and only not in images:
+        raise ValueError(f"unknown image {only}")
+    write_catalog(store, images, snapshot=snapshot)
+
+
+def write_catalog(store, images, *, snapshot):
+    """Describe prepared image roots for the rootless Pod runtime."""
+    (store / "scratch").mkdir(mode=0o700)
+    resolver = store / "resolv.conf"
+    resolver.write_text("nameserver 10.42.0.1\noptions attempts:1 timeout:2\n")
+    catalog = {}
+    for ref, (digest, config) in images.items():
+        uid, _, gid = (config.get("User") or "0").partition(":")
         spec = {
             "ociVersion": "1.1.0",
             "root": {"path": "scratch/root" if snapshot else str(store / "scratch" / "root"), "readonly": False},
@@ -102,11 +111,9 @@ def prepare(index, store, only=None, *, snapshot=False):
                 "gidMappings": [{"containerID": 0, "hostID": 0, "size": 1}],
             },
         }
-        catalog[ref] = dict(spec=spec, digest="sha256:" + parts["digest"],
+        catalog[ref] = dict(spec=spec, digest="sha256:" + digest,
                             entrypoint=config.get("Entrypoint") or [], cmd=config.get("Cmd") or [],
                             env=config.get("Env") or [])
-    if only and only not in catalog:
-        raise ValueError(f"unknown image {only}")
     (store / "catalog.json").write_text(json.dumps(catalog))
 
 

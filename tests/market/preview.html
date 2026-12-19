@@ -1,0 +1,8 @@
+<!doctype html>
+<title>Market preview</title>
+<div id="preview"></div>
+<script type="module">
+  import {openPreview} from "/preview.js";
+  const response = await fetch("/");
+  openPreview(window, await response.text(), location.origin);
+</script>

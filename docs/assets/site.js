@@ -128,6 +128,7 @@ one('dialog button').onclick = () => dialog.close();
 dialog.onclick = e => { if (e.target === dialog) dialog.close(); };
 input.oninput = search;
 document.addEventListener('keydown', e => {
+  if (!dialog.open && document.querySelector('dialog:modal')) return;
   if ((e.key.toLowerCase() === 'k' && (e.ctrlKey || e.metaKey)) || (e.key === '/' && !dialog.open)) {
     e.preventDefault();
     openSearch();

@@ -226,6 +226,14 @@ CREATE TEMP TRIGGER launch_tasks INSTEAD OF INSERT ON launch_group BEGIN
  INSERT INTO files
  SELECT f.uid,f.idx,f.path,f.data,420 FROM pod_files f JOIN volumes v USING(uid,idx);
  INSERT OR REPLACE INTO files SELECT * FROM object_files WHERE uid IN (SELECT uid FROM workload);
+ -- Only explicitly configured service account identities can be projected.
+ INSERT OR REPLACE INTO files
+ SELECT v.uid,v.idx,v.src->>'$.serviceAccountToken.path',t.token,v.mode
+ FROM volume_sources v JOIN workload w USING(uid)
+ JOIN tokens t ON t.principal='system:serviceaccount:'||w.ns||':'||
+     coalesce(nullif(w.doc->>'$.spec.serviceAccountName',''),'default')
+ WHERE v.src->>'$.serviceAccountToken.path' IS NOT NULL
+ AND coalesce(v.src->>'$.serviceAccountToken.audience','')='';
  INSERT OR REPLACE INTO files SELECT * FROM downward_files WHERE uid IN (SELECT uid FROM workload);
  INSERT INTO submounts
  SELECT v.uid,v.idx,CASE WHEN d.source IS NOT NULL AND prepare_subdir(d.source,v.subpath) THEN d.source END,

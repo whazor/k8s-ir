@@ -49,7 +49,7 @@ ${JSON.stringify({apiVersion: "v1", kind: "List", items: [claim, ...deployments]
 MANIFEST
 `;
 
-function openPreview(vm, html) {
+export function openPreview(vm, html, origin = app) {
   const frame = document.createElement("iframe");
   frame.setAttribute("sandbox", "allow-scripts allow-forms");
   frame.title = "Market list";
@@ -61,7 +61,7 @@ function openPreview(vm, html) {
       if (!["/items", "/add", "/toggle", "/remove"].includes(data.path)) return;
       try {
         const options = data.path === "/items" ? {} : {method: "POST", body: String(data.value)};
-        const result = await vm.fetch(app + data.path, options);
+        const result = await vm.fetch(origin + data.path, options);
         if (!result.ok) throw Error();
         port1.postMessage({items: await result.json()});
       } catch {

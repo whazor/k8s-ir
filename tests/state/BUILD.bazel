@@ -1,0 +1,104 @@
+load("//build:state.bzl", "k8s_checkpoint", "k8s_image", "k8s_run", "k8s_test", "k8s_volume")
+
+package(default_visibility = ["//:__pkg__"])
+
+PG = "ghcr.io/immich-app/postgres:14-vectorchord0.4.3-pgvectors0.2.0"
+
+k8s_image(
+    name = "postgres",
+    ref = PG,
+    snapshot = "@immich_images",
+    uid = 999,
+)
+
+k8s_volume(name = "empty")
+
+k8s_run(
+    name = "initialized",
+    image = ":postgres",
+    volumes = {"db": ":empty"},
+    mounts = {"db": "/data"},
+    command = [
+        "initdb", "--wal-segsize=1", "-D", "/data/pg", "--username=postgres",
+        "--auth-local=trust", "--auth-host=scram-sha-256", "--locale=C", "--encoding=UTF8",
+    ],
+    tags = ["manual"],
+)
+
+k8s_run(
+    name = "migrated",
+    parent = ":initialized",
+    src = "migrate.sh",
+    data = ["schema.sql"],
+    tags = ["manual"],
+)
+
+k8s_checkpoint(
+    name = "base",
+    manifests = ["fixture.yaml"],
+    ready = "ready.sh",
+    tags = ["manual"],
+)
+
+k8s_checkpoint(
+    name = "app",
+    parent = ":base",
+    volumes = {"db": ":migrated"},
+    tags = ["manual"],
+)
+
+k8s_checkpoint(
+    name = "blank",
+    parent = ":base",
+    images = [":postgres"],
+    volumes = {"db": ":empty"},
+    tags = ["manual"],
+)
+
+[k8s_test(
+    name = branch,
+    parent = ":blank" if branch == "fresh" else ":app",
+    src = "check.py",
+    args = [branch, PG],
+    data = ["//tests:client.py", "//build:operation.py"] + (["schema.sql"] if branch == "fresh" else []),
+    size = "small",
+) for branch in ["left", "right", "fresh"]]
+
+k8s_run(
+    name = "files",
+    image = ":postgres",
+    volumes = {"files": ":empty"},
+    mounts = {"files": "/files"},
+    command = ["/bin/sh", "-ec", "echo original > /files/title"],
+    tags = ["manual"],
+)
+
+k8s_checkpoint(
+    name = "joined",
+    parent = ":app",
+    volumes = {"files": ":files"},
+    setup = "join.sh",
+    tags = ["manual"],
+)
+
+k8s_test(
+    name = "join",
+    parent = ":joined",
+    src = "join.py",
+    args = [PG],
+    data = ["//build:operation.py"],
+    size = "small",
+)
+
+test_suite(name = "state", tests = [":left", ":right", ":join"], tags = ["manual"])
+
+# Same checkpoint and SQL assertions as :left, with live block copy-on-write.
+k8s_test(
+    name = "cow",
+    parent = ":app",
+    block_cow = True,
+    src = "check.py",
+    args = ["left", PG],
+    data = ["//tests:client.py", "//build:operation.py"],
+    size = "small",
+)

@@ -35,9 +35,17 @@ async function send() {
     body: JSON.stringify(body),
   });
   const result = await response.text();
-  let formatted = result;
+  output.textContent = method + " " + path + " → " + response.status + "\n\n";
+  let formatted;
   try { formatted = JSON.stringify(JSON.parse(result), null, 2); } catch {}
-  output.textContent = method + " " + path + " → " + response.status + "\n\n" + formatted;
+  if (formatted) {
+    const code = document.createElement("code");
+    code.textContent = formatted;
+    output.append(code);
+    highlightCode(code, "json");
+  } else {
+    output.append(result);
+  }
   output.scrollTop = 0;
   if (response.ok && body) request.selectedIndex++;
 }

@@ -1,8 +1,9 @@
 """Compile the headers with the same Clang and Nix sysroot used by LibTooling."""
 load("@tools//:paths.bzl", "BPF", "CLANG", "EVENT_DEV", "SQLITE_DEV", "SSL_DEV", "JANSSON_DEV")
 
-def bindings(name, header, imports):
+def bindings(name, header, imports, includes = []):
     cc = CLANG + "/bin/clang -std=gnu17 -I. -I" + BPF + "/include -I" + EVENT_DEV + "/include -I" + SQLITE_DEV + "/include -I" + SSL_DEV + "/include -I" + JANSSON_DEV + "/include"
+    cc += "".join([" -I" + path for path in includes])
     native.genrule(
         name = name + "_source",
         srcs = [header, imports],

@@ -16,7 +16,7 @@ END;
 CREATE TEMP TRIGGER compact AFTER INSERT ON changes BEGIN
  DELETE FROM changes WHERE seq<=new.seq-512;
 END;
-CREATE TEMP TABLE streams(id INTEGER PRIMARY KEY,resource,ns,wanted,key,requirements,cursor,metadata_only,print_pods);
+CREATE TEMP TABLE streams(id INTEGER PRIMARY KEY,resource,ns,wanted,key,requirements,cursor,metadata_only,print_pods,bookmark);
 CREATE TEMP VIEW notifications AS
  WITH matches AS (
  SELECT s.id,s.metadata_only,s.print_pods,c.seq,c.rv,c.before,c.after,

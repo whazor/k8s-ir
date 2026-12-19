@@ -183,6 +183,20 @@ fail:
   ret void
 }
 
+; The checkpoint fixture closes its loopback listener between requests.
+; Run on the event loop so no async signal handler touches libevent state.
+@checkpoint_env = private constant [18 x i8] c"K8S_IR_CHECKPOINT\00"
+@restore_catalog = private constant [22 x i8] c"/runtime/catalog.json\00"
+@restore_dir = private constant [9 x i8] c"/runtime\00"
+@restore_images = private constant [14 x i8] c"K8S_IR_IMAGES\00"
+@restore_network = private constant [15 x i8] c"K8S_IR_NETWORK\00"
+@restore_mode = private constant [9 x i8] c"rootless\00"
+declare i1 @runtime_configure(ptr, ptr)
+define internal void @checkpoint(i32 %sig, i16 %flags, ptr %base) {
+  call i32 @c_event_base_loopbreak(ptr %base)
+  ret void
+}
+
 define i32 @main(i32 %argc, ptr %argv) {
   %slot = alloca ptr
   %end = alloca ptr
@@ -295,16 +309,8 @@ cluster_api:
   %expose = and i1 %protected, %connected
   br i1 %expose, label %cluster_bind, label %announce
 cluster_bind:
-  %service_socket = call ptr @c_evhttp_bind_socket_with_handle(ptr %http, ptr @service_address, i16 443)
-  %bridge_socket = call ptr @c_evhttp_bind_socket_with_handle(ptr %http, ptr @bridge_address, i16 443)
-  %a_bound = icmp ne ptr %service_socket, null
-  %b_bound = icmp ne ptr %bridge_socket, null
-  %both_bound = and i1 %a_bound, %b_bound
-  br i1 %both_bound, label %register_api, label %fail
-register_api:
-  %api_registered = call i32 @c_sqlite3_exec(ptr %db, ptr @control_plane, ptr null, ptr null, ptr null)
-  %api_ok = icmp eq i32 %api_registered, 0
-  br i1 %api_ok, label %announce, label %fail
+  %serving = call i1 @serve_cluster(ptr %http, ptr %db)
+  br i1 %serving, label %announce, label %fail
 announce:
   %fd = call i32 @c_evhttp_bound_socket_get_fd(ptr %socket)
   %size = call i64 @c_size_sockaddr_in()
@@ -324,7 +330,67 @@ run:
   %format = select i1 %encrypted, ptr @secure, ptr @address
   call i32 @c_printf(ptr %format, i32 %number)
   call i32 @c_fflush(ptr null)
+  %option = call ptr @c_getenv(ptr @checkpoint_env)
+  %enabled = icmp ne ptr %option, null
+  br i1 %enabled, label %watch, label %dispatch
+watch:
+  %usr = call i32 @c_SIGUSR1()
+  %signal = call i32 @c_EV_SIGNAL()
+  %persist = call i32 @c_EV_PERSIST()
+  %bits = or i32 %signal, %persist
+  %flags = trunc i32 %bits to i16
+  %event = call ptr @c_event_new(ptr %base, i32 %usr, i16 %flags, ptr @checkpoint, ptr %base)
+  %allocated = icmp ne ptr %event, null
+  br i1 %allocated, label %add, label %fail
+add:
+  %added = call i32 @c_event_add(ptr %event, ptr null)
+  %watching = icmp eq i32 %added, 0
+  br i1 %watching, label %dispatch, label %fail
+dispatch:
+  %listener = phi ptr [%socket, %run], [%socket, %add], [%next, %restored], [%next, %branch_options], [%next, %secure_branch]
   %exit = call i32 @c_event_base_dispatch(ptr %base)
+  %normal = icmp eq i32 %exit, 0
+  %capture = and i1 %enabled, %normal
+  br i1 %capture, label %pause, label %done
+pause:
+  call void @c_evhttp_del_accept_socket(ptr %http, ptr %listener)
+  %pid = call i32 @c_getpid()
+  %stop = call i32 @c_SIGSTOP()
+  call i32 @c_kill(i32 %pid, i32 %stop)
+  br label %resume
+resume:
+  %next = call ptr @c_evhttp_bind_socket_with_handle(ptr %http, ptr @local, i16 %host)
+  %rebound = icmp ne ptr %next, null
+  br i1 %rebound, label %restored, label %fail
+restored:
+  ; Keep the API on loopback. Attach Pod resources only in the final branch.
+  %readable = call i32 @c_R_OK()
+  %available = call i32 @c_access(ptr @restore_catalog, i32 %readable)
+  %attach = icmp eq i32 %available, 0
+  br i1 %attach, label %resources, label %dispatch
+resources:
+  %images_rc = call i32 @c_setenv(ptr @restore_images, ptr @restore_dir, i32 1)
+  %network_rc = call i32 @c_setenv(ptr @restore_network, ptr @restore_mode, i32 1)
+  %env_rc = or i32 %images_rc, %network_rc
+  %env_ok = icmp eq i32 %env_rc, 0
+  br i1 %env_ok, label %load_runtime, label %fail
+load_runtime:
+  %opened = call i1 @runtime_configure(ptr %db, ptr %base)
+  br i1 %opened, label %start_network, label %fail
+start_network:
+  %online = call i1 @network_start()
+  br i1 %online, label %connect, label %fail
+connect:
+  %ready_net = call i1 @network_sync(ptr %db, ptr %base)
+  br i1 %ready_net, label %branch_options, label %fail
+branch_options:
+  %token_file = call i32 @c_access(ptr @branch_tokens, i32 %readable)
+  %configured_branch = icmp eq i32 %token_file, 0
+  br i1 %configured_branch, label %secure_branch, label %dispatch
+secure_branch:
+  %running = call i1 @secure_restore(ptr %http, ptr %db)
+  br i1 %running, label %dispatch, label %fail
+done:
   ret i32 %exit
 fail:
   ret i32 1
@@ -413,4 +479,58 @@ release:
 bad:
   call void @c_evhttp_send_error(ptr %request, i32 502, ptr null)
   ret void
+}
+
+define internal i1 @serve_cluster(ptr %http, ptr %db) {
+cluster_bind:
+  %service_socket = call ptr @c_evhttp_bind_socket_with_handle(ptr %http, ptr @service_address, i16 443)
+  %bridge_socket = call ptr @c_evhttp_bind_socket_with_handle(ptr %http, ptr @bridge_address, i16 443)
+  %a_bound = icmp ne ptr %service_socket, null
+  %b_bound = icmp ne ptr %bridge_socket, null
+  %both_bound = and i1 %a_bound, %b_bound
+  br i1 %both_bound, label %register_api, label %fail
+register_api:
+  %api_registered = call i32 @c_sqlite3_exec(ptr %db, ptr @control_plane, ptr null, ptr null, ptr null)
+  %api_ok = icmp eq i32 %api_registered, 0
+  br i1 %api_ok, label %ok, label %fail
+ok:
+  ret i1 true
+fail:
+  ret i1 false
+}
+@branch_tokens = private constant [17 x i8] c"/tmp/tokens.json\00"
+@branch_cert = private constant [13 x i8] c"/tmp/tls.crt\00"
+@branch_key = private constant [13 x i8] c"/tmp/tls.key\00"
+@cert_var = private constant [12 x i8] c"K8S_IR_CERT\00"
+@key_var = private constant [11 x i8] c"K8S_IR_KEY\00"
+@token_var = private constant [14 x i8] c"K8S_IR_TOKENS\00"
+
+; Test credentials are created inside the final OCI container after restore.
+define internal i1 @secure_restore(ptr %http, ptr %db) {
+  %tokens = call ptr @c_json_load_file(ptr @branch_tokens, i64 0, ptr null)
+  %valid = icmp ne ptr %tokens, null
+  br i1 %valid, label %serialize, label %fail
+serialize:
+  %text = call ptr @c_json_dumps(ptr %tokens, i64 0)
+  call void @c_json_decref(ptr %tokens)
+  %encoded = icmp ne ptr %text, null
+  br i1 %encoded, label %setup, label %fail
+setup:
+  %a = call i32 @c_setenv(ptr @cert_var, ptr @branch_cert, i32 1)
+  %b = call i32 @c_setenv(ptr @key_var, ptr @branch_key, i32 1)
+  %c = call i32 @c_setenv(ptr @token_var, ptr %text, i32 1)
+  call void @c_free(ptr %text)
+  %ab = or i32 %a, %b
+  %abc = or i32 %ab, %c
+  %ok = icmp eq i32 %abc, 0
+  br i1 %ok, label %configure, label %fail
+configure:
+  %tls = call i32 @configure_tls(ptr %http, ptr %db)
+  %auth = call i1 @configure_auth(ptr %db, i32 %tls)
+  br i1 %auth, label %serve, label %fail
+serve:
+  %result = call i1 @serve_cluster(ptr %http, ptr %db)
+  ret i1 %result
+fail:
+  ret i1 false
 }

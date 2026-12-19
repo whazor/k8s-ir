@@ -9,7 +9,7 @@ WITH identity AS (SELECT principal FROM tokens WHERE token=?1),
  WHEN 16 THEN iif(item IS NULL,'deletecollection','delete') END AS verb
  FROM route
  ), request AS (
- SELECT path,ns,item,api_group,target,verb,0 AS reviewing FROM incoming
+ SELECT path,ns,CASE WHEN item IS NULL AND verb IN ('list','watch') THEN (SELECT wanted FROM options) ELSE item END AS item,api_group,target,verb,0 AS reviewing FROM incoming
  WHERE NOT(method=2 AND path='/apis/authorization.k8s.io/v1/selfsubjectaccessreviews')
  UNION ALL
  SELECT payload->>'$.spec.nonResourceAttributes.path',coalesce(payload->>'$.spec.resourceAttributes.namespace',''),
@@ -22,7 +22,9 @@ WITH identity AS (SELECT principal FROM tokens WHERE token=?1),
  JOIN objects b ON (b.resource='rolebindings' AND b.ns=q.ns AND q.ns<>'')
                   OR b.resource='clusterrolebindings'
  JOIN json_each(b.doc,'$.subjects') subject
-  ON subject.value->>'$.kind'='User' AND subject.value->>'$.name'=i.principal
+  ON (subject.value->>'$.kind'='User' AND subject.value->>'$.name'=i.principal)
+  OR (subject.value->>'$.kind'='ServiceAccount' AND i.principal='system:serviceaccount:'||
+      coalesce(nullif(subject.value->>'$.namespace',''),b.ns)||':'||(subject.value->>'$.name'))
  JOIN objects r ON r.name=b.doc->>'$.roleRef.name'
   AND ((r.resource='roles' AND b.resource='rolebindings' AND r.ns=b.ns AND b.doc->>'$.roleRef.kind'='Role')
    OR (r.resource='clusterroles' AND b.doc->>'$.roleRef.kind'='ClusterRole'))

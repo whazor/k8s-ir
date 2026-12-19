@@ -89,6 +89,18 @@ test_suite(
 )
 
 test_suite(
+    name = "state_graph",
+    tests = ["//tests/state:state"],
+    tags = ["manual"],
+)
+
+test_suite(
+    name = "memory_graph",
+    tests = ["//tests/memory:memory"],
+    tags = ["manual"],
+)
+
+test_suite(
     name = "volume_graph",
     tests = ["//tests:volume_graph"],
     tags = ["manual"],
@@ -97,5 +109,11 @@ test_suite(
 test_suite(
     name = "volume_sizes",
     tests = ["//tests:volume_graph", "//tests:volume_small_wal", "//tests:volume_copy_up"],
+    tags = ["manual"],
+)
+
+test_suite(
+    name = "process_graph",
+    tests = ["//tests/process:branches"],
     tags = ["manual"],
 )

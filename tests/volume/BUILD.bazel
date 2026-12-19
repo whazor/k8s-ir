@@ -25,17 +25,45 @@ k8s_volume(name = "empty_volume", tags = ["manual"])
     ("right", "migrate"),
 ]]
 
+# Reuse the exact same migrated PostgreSQL files for both backends.
+[k8s_volume_operation(
+    name = "pg_cow_" + step,
+    src = step + ".sh",
+    image = PG_IMAGE,
+    images = "@immich_assets//:images.json",
+    layers = "@immich_assets//:layers",
+    volumes = {"data": ":pg_migrate"},
+    mounts = {"data": "/data"},
+    block_cow = True,
+    uid = 999,
+    tags = ["manual"],
+) for step in ["left", "right"]]
+
 [k8s_volume_test(
     name = name,
     src = "check.sh",
     image = PG_IMAGE,
     images = "@immich_assets//:images.json",
     layers = "@immich_assets//:layers",
-    volumes = {"parent": ":" + prefix + "migrate", "left": ":" + prefix + "left", "right": ":" + prefix + "right"},
+    volumes = {
+        "parent": ":pg_small_migrate" if prefix == "pg_small_" else ":pg_migrate",
+        "left": ":" + prefix + "left",
+        "right": ":" + prefix + "right",
+    },
+    block_cow = prefix == "pg_cow_",
     mounts = {"parent": "/parent", "left": "/left", "right": "/right"},
     uid = 999,
     tags = ["manual"],
-) for name, prefix in [("volume_graph", "pg_"), ("volume_small_wal", "pg_small_")]]
+) for name, prefix in [("volume_graph", "pg_"), ("volume_small_wal", "pg_small_"), ("volume_cow", "pg_cow_")]]
+
+sh_test(
+    name = "block_cow",
+    srcs = ["//build:cluster.sh"],
+    args = [PYTHON + "/bin/python3", "$(location block_cow_test.py)", "$(location //pkg/cow:cow)"],
+    data = ["block_cow_test.py", "//build:volume.py", "//build:overlay.py", "//pkg/cow:cow"],
+    env = {"PATH": TEST_PATH, "PYTHONPATH": "build"},
+    tags = ["local", "manual"],
+)
 
 sh_test(
     name = "volume_copy_up",
@@ -59,12 +87,14 @@ k8s_volume_operation(
     mounts = {"data": "/data"},
 )
 
+k8s_volume(name = "from_seed", parent = ":seed")
+
 k8s_volume_test(
     name = "branches",
     src = "branches.sh",
     image = BUSYBOX_IMAGE,
     snapshot = "@conformance_images",
-    volumes = {"left": ":seed", "right": ":seed"},
+    volumes = {"left": ":from_seed", "right": ":seed"},
     mounts = {"left": "/left", "right": "/right"},
     size = "small",
 )

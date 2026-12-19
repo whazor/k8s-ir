@@ -1,0 +1,18 @@
+load("//build:bindings.bzl", "bindings")
+load("//build:ir.bzl", "ir_object", "ir_program", "ir_listing")
+load("@tools//:paths.bzl", "CLANG", "FUSE", "FUSE_DEV")
+
+bindings(name = "api", header = "imports.h", imports = "imports.txt", includes = [FUSE_DEV + "/include/fuse3"])
+ir_listing(name = "imports_ir", module = ":api")
+ir_object(name = "filesystem", src = "filesystem.ll", bindings = ":api")
+ir_program(name = "optimized", modules = [":filesystem", ":api"])
+
+genrule(
+    name = "cow",
+    srcs = [":optimized"],
+    outs = ["k8s-ir-cow"],
+    cmd = CLANG + "/bin/clang -O2 -Wno-unused-command-line-argument $< -L" + FUSE + "/lib -Wl,-rpath," + FUSE + "/lib -lfuse3 -o $@",
+    executable = True,
+    visibility = ["//visibility:public"],
+    tags = ["no-remote"],
+)

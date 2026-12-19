@@ -1,7 +1,7 @@
 load("@tools//:paths.bzl", "PYTHON")
 load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
 
-exports_files(["prepare.py"], visibility = ["//visibility:public"])
+exports_files(["prepare.py", "native.py"], visibility = ["//visibility:public"])
 
 sh_binary(
     name = "prepare",

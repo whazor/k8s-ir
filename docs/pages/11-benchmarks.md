@@ -102,3 +102,24 @@ bazel test --jobs=2 //...
 ```
 
 Read the executed count in the second summary. To time a new cluster for a specific target, add `--nocache_test_results`.
+
+## PostgreSQL startup
+
+For [application tests](fixtures.html), reusing the expanded database layers reduced the median time to verified SQL by 72% compared with running initdb and migrations each time. The first three rows use the same PostgreSQL 14 image and restored API checkpoint over seven serial runs each.
+
+| Fixture | Median runner start to verified SQL |
+| --- | ---: |
+| Fresh initdb and schema | 1,004 ms |
+| Extract cached volume archives each run | 439 ms |
+| Reuse expanded volume layers | 282 ms |
+| CloudNativePG 1.31 with PostgreSQL 17.6 | 4,316 ms |
+
+The CloudNativePG row covers a different workload. Five serial runs restored the API with CRDs, generated credentials, started the controller, provisioned a database and verified a write and read. The other rows end at the first verified read. All timings exclude Bazel startup, image staging, checkpoint construction and shutdown.
+
+```bash
+tests/state/benchmark.sh 7
+bazel test --jobs=1 --runs_per_test=5 --nocache_test_results \
+  --test_output=all //tests/cnpg:operator
+```
+
+For CloudNativePG, take the median of the five `CNPG runner to verified SQL` lines.

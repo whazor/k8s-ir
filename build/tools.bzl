@@ -12,12 +12,15 @@ def _tools(ctx):
         with import <nixpkgs> {};
         writeText "ir-tools.json" (builtins.toJSON {
           CLANG = clang;
+          GLIBC_BIN = glibc.bin;
           CLANG_DEV = llvmPackages.libclang.dev;
           CLANG_LIB = llvmPackages.libclang.lib;
           LLVM = llvmPackages.llvm.out;
           LLVM_DEV = llvmPackages.llvm.dev;
           LLVM_LIB = llvmPackages.llvm.lib;
           EVENT_DEV = libevent.dev;
+          PQ_DEV = postgresql_17.dev;
+          PQ = postgresql_17.lib;
           SQLITE_DEV = sqlite.dev;
           JANSSON = jansson.out;
           JANSSON_DEV = jansson.dev;
@@ -28,6 +31,9 @@ def _tools(ctx):
           PYTHON = python3;
           GIT = gitMinimal;
           CRUN = crun;
+          CRIU = criu;
+          FUSE_DEV = fuse3.dev;
+          FUSE = fuse3.out;
           BPF = libbpf;
           BPF_CLANG = llvmPackages.clang-unwrapped;
           UAPI = linuxHeaders;
@@ -91,3 +97,17 @@ def _net_vm(ctx):
     ctx.file("vm.env", ctx.read(paths))
 
 network_vm = repository_rule(implementation = _net_vm, local = True, environ = ["NIX_PATH"])
+
+def _browser_tools(ctx):
+    runner = _build(ctx, ["--expr", """
+        with import <nixpkgs> {};
+        writeShellScript "playwright.sh" ''
+          export NODE_PATH=${playwright-test}/lib/node_modules
+          export PLAYWRIGHT_BROWSERS_PATH=${playwright-driver.browsers}
+          exec ${nodejs}/bin/node ${playwright-test}/lib/node_modules/@playwright/test/cli.js "$@"
+        ''
+    """])
+    ctx.file("BUILD.bazel", 'exports_files(["playwright.sh"])')
+    ctx.file("playwright.sh", ctx.read(runner))
+
+browser_tools = repository_rule(implementation = _browser_tools, local = True, environ = ["NIX_PATH"])

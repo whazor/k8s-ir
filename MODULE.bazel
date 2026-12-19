@@ -171,3 +171,60 @@ http_file(
     urls = ["https://registry.npmjs.org/@xterm/addon-fit/-/addon-fit-0.11.0.tgz"],
     sha256 = "26003b4517a132b64e4ff228fd88a5fda3fff5e606c76093f6dcff772e9ecec0",
 )
+
+# CloudNativePG 1.31.0 controller and matching CRDs for the manual operator test.
+registry_assets(
+    name = "cnpg_operator",
+    binary_registry = "cloudnative-pg",
+    binary_prefix = "operator",
+    binaries = {"cloudnative-pg": "a9d74be3087233e67546d870648d52abbfaa5ee1ec8a901c6ff5e729b12ecc2b"},
+)
+http_file(
+    name = "cnpg_install",
+    urls = ["https://github.com/cloudnative-pg/cloudnative-pg/releases/download/v1.31.0/cnpg-1.31.0.yaml"],
+    sha256 = "8c21ba315125dc9b32f7c7e91dd25afd417b13865d5d4b1fd924b3387a404520",
+    downloaded_file_path = "cnpg.yaml",
+)
+http_file(
+    name = "core_proto",
+    urls = ["https://raw.githubusercontent.com/kubernetes/kubernetes/v1.34.1/staging/src/k8s.io/api/core/v1/generated.proto"],
+    sha256 = "751d13440b321e3e423cc41379fd9e8d45e1612bd8df06d13e61394cfb527469",
+)
+http_file(
+    name = "batch_proto",
+    urls = ["https://raw.githubusercontent.com/kubernetes/kubernetes/v1.34.1/staging/src/k8s.io/api/batch/v1/generated.proto"],
+    sha256 = "2d3958eeae529807527b7fd720d4188c757951bcbe4c5487480aefcbc1ebba1d",
+)
+http_file(
+    name = "policy_proto",
+    urls = ["https://raw.githubusercontent.com/kubernetes/kubernetes/v1.34.1/staging/src/k8s.io/api/policy/v1/generated.proto"],
+    sha256 = "d129e63f082d6c5d0d95f0a2a9469e960ef15c7d108863e68b5f3f4dc49f99f1",
+)
+http_file(
+    name = "rbac_proto",
+    urls = ["https://raw.githubusercontent.com/kubernetes/kubernetes/v1.34.1/staging/src/k8s.io/api/rbac/v1/generated.proto"],
+    sha256 = "b189242e71eb199832c8d5de0e565f25b6f1f05586ba4d3aef14c3ea3790d65b",
+)
+http_file(
+    name = "coordination_proto",
+    urls = ["https://raw.githubusercontent.com/kubernetes/kubernetes/v1.34.1/staging/src/k8s.io/api/coordination/v1/generated.proto"],
+    sha256 = "ff9af484a3fc853e5bcad5c2daad8fb0bcb98f2e0d612fb4c05711c897d27047",
+)
+registry_assets(
+    name = "cnpg_assets",
+    images = {
+        "ghcr.io/cloudnative-pg/cloudnative-pg:1.31.0": "4bdeaa816d16a2f762505ed08420ce4d91c63cf1f8713c487661d7be58c757b6",
+        "ghcr.io/cloudnative-pg/postgresql:17.6": "b6b76792061813539ff3c082a41e5e9e8e526b64c495119b7e2d92c80999a7f3",
+    },
+)
+image_snapshot(name = "cnpg_images", index = "@cnpg_assets//:images.json", tools = "@tools//:result")
+
+http_file(
+    name = "codemirror",
+    urls = ["https://registry.npmjs.org/codemirror/-/codemirror-5.65.20.tgz"],
+    sha256 = "0ef6484ea4f71c28c6b3dd146349e79786762fc4b42e5b33befea6201c7fa6c8",
+    downloaded_file_path = "codemirror.tgz",
+)
+
+browser_tools = use_repo_rule("//build:tools.bzl", "browser_tools")
+browser_tools(name = "browser_tools")

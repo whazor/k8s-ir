@@ -4,13 +4,18 @@
 #include <event2/buffer.h>
 #include <libpq-fe.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <signal.h>
 
 static PGconn *db;
 
 static int connect_db(void) {
-    db = PQconnectdb("host=127.0.0.1 dbname=postgres user=postgres sslmode=disable connect_timeout=2");
+    // The browser guest shares loopback. The Kubernetes Pod uses Service DNS.
+    const char *host = getenv("PGHOST");
+    const char *keys[] = {"host", "dbname", "user", "sslmode", "connect_timeout", NULL};
+    const char *values[] = {host ? host : "127.0.0.1", "postgres", "postgres", "disable", "2", NULL};
+    db = PQconnectdbParams(keys, values, 0);
     if (PQstatus(db) != CONNECTION_OK) return 0;
     PGresult *r = PQexec(db, "SELECT to_regclass('groceries')");
     int exists = PQresultStatus(r) == PGRES_TUPLES_OK && !PQgetisnull(r, 0, 0);
@@ -32,14 +37,18 @@ static void handle(struct evhttp_request *req, void *unused) {
     int status = 200;
     PGresult *r = NULL;
     if (!connect_db()) goto offline;
-    if (method == EVHTTP_REQ_GET && !strcmp(path, "/")) {
-        FILE *page = fopen("/opt/k8s/market.html", "r");
+    const char *file = NULL;
+    if (!strcmp(path, "/")) file = "/opt/k8s/market.html";
+    if (!strcmp(path, "/preview")) file = "/opt/k8s/preview.html";
+    if (!strcmp(path, "/preview.js")) file = "/opt/k8s/preview.js";
+    if (method == EVHTTP_REQ_GET && file) {
+        FILE *page = fopen(file, "r");
         if (!page) goto offline;
         char buf[4096];
         size_t n;
         while ((n = fread(buf, 1, sizeof(buf), page))) evbuffer_add(out, buf, n);
         fclose(page);
-        mime = "text/html; charset=utf-8";
+        mime = !strcmp(path, "/preview.js") ? "text/javascript" : "text/html; charset=utf-8";
         goto reply;
     }
     if (method == EVHTTP_REQ_GET && !strcmp(path, "/healthz")) {
