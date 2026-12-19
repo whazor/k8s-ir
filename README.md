@@ -413,3 +413,20 @@ Bazel pins kubectl, e2e.test and the comparison binary by SHA-256. Compiler,
 libraries, test tools and crun follow the machine's Nixpkgs. Actions that use
 host Nix store paths or Linux namespaces are local. Image realization can
 use the configured Nix builders.
+
+## License
+
+k8s-ir is licensed under the [Apache License 2.0](LICENSE) unless a file or
+directory specifies different terms.
+
+The [eBPF program](pkg/network/kernel.c), its [LLVM IR](pkg/network/connect4.ll)
+and the [shared policy header](pkg/policy/wire.h) are available under either
+Apache-2.0 or [GPL-2.0-only](LICENSES/GPL-2.0-only.txt). The eBPF object built
+by this project uses the GPL option and declares `GPL` to the Linux kernel.
+
+Upstream code and fixtures retain their own licenses. The conformance suite
+runs the [Kubernetes test binary](https://github.com/kubernetes/kubernetes/blob/v1.34.1/LICENSE).
+The [Cilium tests](tests/cilium/README.md) fetch policy manifests and extract
+Apache-2.0 expectation callbacks credited to the Authors of Cilium. The
+[cluster-template fixture](tests/cluster-template/README.md) retains its
+[MIT license](tests/cluster-template/LICENSE).

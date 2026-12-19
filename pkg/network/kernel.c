@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0 OR GPL-2.0-only
 // Public Linux UAPI layout, BTF map metadata and kernel helper bindings.
 // The connection policy lives in connect4.ll.
 #include <linux/bpf.h>

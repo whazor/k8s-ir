@@ -55,6 +55,7 @@ with tempfile.TemporaryDirectory() as work:
     shutil.copyfile(check, root / "check/check.go")
     with (root / "upstream.go").open("w") as out:
         print("// SPDX-License-Identifier: Apache-2.0\n// Copyright Authors of Cilium", file=out)
+        print("// Modified by k8s-ir to run extracted expectation callbacks with a local test adapter.", file=out)
         print('package main\nimport "oracle/check"', file=out)
         print("var expectations = map[string]func(*check.Action)(check.Result,check.Result){", file=out)
         for src in map(Path, sources):

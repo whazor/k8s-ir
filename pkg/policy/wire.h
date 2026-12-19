@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0 OR GPL-2.0-only
 #pragma once
 /* Host order except the proxy port delivered to bpf_sock_addr. */
 struct flow_key {
