@@ -1,0 +1,30 @@
+name: Verify published Action
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [.github/workflows/published.yml]
+
+permissions: {}
+
+jobs:
+  consumer:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      # No checkout or local package. Exercise the same path as a downstream job.
+      - uses: whazor/k8s-ir@v0.1.0
+        id: cluster
+        with:
+          image: registry.k8s.io/e2e-test-images/busybox:1.37.0-1
+      - name: Check release installation and run a Deployment
+        env:
+          CONFIG: ${{ steps.cluster.outputs.kubeconfig }}
+          URL: ${{ steps.cluster.outputs.url }}
+          IMAGES: ${{ steps.cluster.outputs.images }}
+        run: |
+          test "$KUBECONFIG" = "$CONFIG"
+          test -s "$IMAGES/catalog.json"
+          curl -fsS "$URL/readyz" | grep -qx ok
+          kubectl create deployment canary --image=registry.k8s.io/e2e-test-images/busybox:1.37.0-1 -- sleep 60
+          kubectl wait --for=condition=Ready pod -l app=canary --timeout=45s
