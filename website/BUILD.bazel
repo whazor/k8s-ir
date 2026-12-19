@@ -20,11 +20,19 @@ sh_binary(
 )
 
 genrule(
+    name = "postgres_snapshot",
+    srcs = ["snapshot.py", "@guest_tools//:manifest.json"],
+    outs = ["postgres.tar"],
+    cmd = PYTHON + " $(location snapshot.py) $(location @guest_tools//:manifest.json) $@",
+    tags = ["no-remote-exec"],
+)
+
+genrule(
     name = "guest",
-    srcs = ["guest.py", "postgres.py", "workloads.c", "postgres.sh", "market.c", "market.html", "//:guest_ir", "@guest_tools//:manifest.json", "@guest_kubectl//file"],
+    srcs = ["guest.py", "postgres.py", "workloads.c", "postgres.sh", "market.c", "market.html", ":postgres_snapshot", "//:guest_ir", "@guest_tools//:manifest.json", "@guest_kubectl//file"],
     outs = ["guest.squashfs"],
     cmd = PYTHON + " $(location guest.py) $(location //:guest_ir) $(location @guest_tools//:manifest.json) " +
-          LLVM + "/bin " + BPF_CLANG + "/bin/clang $(location @guest_kubectl//file) $@",
+          LLVM + "/bin " + BPF_CLANG + "/bin/clang $(location @guest_kubectl//file) $(location :postgres_snapshot) $@",
     tags = ["no-remote"],
 )
 

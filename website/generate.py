@@ -99,7 +99,8 @@ graph = rewrite(graph, {key: "docs/" + url for key, url in doc_urls.items()})
 template = Template((source / "template.html").read_text())
 for name, title, body in [
     ("index.html", renderer.toc_tokens[0]["name"], f"<article>{article}</article>"),
-    ("try.html", "Try k8s-ir", (source / "try.html").read_text()),
+    ("try.html", "Try k8s-ir", Template((source / "try.html").read_text()).substitute(
+        kernel_bytes=(out / wasm).stat().st_size)),
 ]:
     fixture_css = '<link rel="stylesheet" href="docs/assets/fixture.css">' if name == "index.html" else ""
     page = template.substitute(title=title, article=body, fixture_css=fixture_css)

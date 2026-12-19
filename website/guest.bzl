@@ -9,6 +9,7 @@ def _guest(ctx):
         in host.writeText "guest-tools" (builtins.toJSON {
           lld = host.llvmPackages.lld;
           pg = arm.postgresql_17;
+          hostPg = host.postgresql_17;
           pq = arm.postgresql_17.lib;
           patchelf = host.patchelf;
           squashfs = host.squashfsTools;

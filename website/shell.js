@@ -42,7 +42,6 @@ export async function startShell(vm) {
   term.onResize(({cols, rows}) => shell.resize(cols, rows));
   // The guest emits OSC 133;A at each prompt, including after a slow rollout.
   const commands = [
-    "kubectl create -f demo.json --validate=false",
     "kubectl get pods",
     "kubectl rollout status deploy/postgres --timeout=90s",
     "kubectl rollout status deploy/market --timeout=90s",
@@ -67,9 +66,9 @@ export async function startShell(vm) {
       const type = () => {
         typing = index < command.length;
         shell.write(typing ? command[index++] : "\r");
-        if (typing) timer = setTimeout(type, 24);
+        if (typing) timer = setTimeout(type, 8);
       };
-      timer = setTimeout(type, 350);
+      timer = setTimeout(type, 100);
     }
     return true;
   });

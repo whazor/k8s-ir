@@ -1,8 +1,8 @@
 # k8s-ir: Kubernetes distro created in LLVM IR
 
-Our homelab community does unfortunately not test their kubernetes clusters via continuous integration. However, when using agents, you want faster feedback and ideally also end-to-end testing. But spinning up a whole Kubernetes cluster is heavy, especially with Cilium and the components you would really want.
+In the homelab community that I am part of, testing k8s clusters via continuous integration is not yet done. However, for agents this kind of testing can give faster feedback and ideally also end-to-end testing. But spinning up a whole Kubernetes cluster is heavy, especially with Cilium and the components you would really want.
 
-That is why I vibe coded [k8s-ir](https://k8s-ir.nanne.dev/) that implement a single-node Kubernetes distribution written in LLVM-IR, and have its own [Bazel](https://bazel.build/) rules.
+That is why I vibe coded [k8s-ir](https://k8s-ir.nanne.dev/) that implements a single-node Kubernetes distro written in LLVM-IR, and have its own [Bazel](https://bazel.build/) rules.
 
 Try it out in your browser: <https://k8s-ir.nanne.dev/try.html>
 

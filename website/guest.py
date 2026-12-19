@@ -8,7 +8,7 @@ import subprocess
 import sys
 import tempfile
 
-bitcode, manifest, llvm, clang, kubectl, output = map(Path, sys.argv[1:])
+bitcode, manifest, llvm, clang, kubectl, snapshot, output = map(Path, sys.argv[1:])
 tools = json.loads(manifest.read_text())
 libs = [Path(p) / "lib" for p in tools["libraries"]]
 loader = "ld-linux-aarch64.so.1"
@@ -60,6 +60,7 @@ with tempfile.TemporaryDirectory() as tmp:
     files["market"] = market
     files["market.html"] = source / "market.html"
     files["postgres.sh"] = source / "postgres.sh"
+    files["postgres.tar"] = snapshot
     files["kubectl"] = kubectl
     root = Path(tmp) / "root"
     for name, path in sorted(files.items()):

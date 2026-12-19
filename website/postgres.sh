@@ -7,8 +7,9 @@ done
 if [ ! -d "$PGDATA" ]; then
   # Publish only a fully initialized cluster after an interrupted first boot.
   rm -rf "$PGDATA.init"
-  /opt/k8s/pg/bin/initdb -D "$PGDATA.init" -L /opt/k8s/pg/share/postgresql --locale=C --encoding=UTF8 \
-    --auth=trust --wal-segsize=1
+  mkdir -m 700 "$PGDATA.init"
+  tar -xf /opt/k8s/postgres.tar -C "$PGDATA.init"
+  sync
   mv "$PGDATA.init" "$PGDATA"
   sync
 fi

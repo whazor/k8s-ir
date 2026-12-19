@@ -26,13 +26,22 @@ and struct layouts before enabling more of the native runtime.
 ## PostgreSQL and Market list
 
 The guest runs two single-replica Deployments, `postgres` and `market`.
-The startup shell creates both from `/tmp/demo.json`, lists the Pods,
-follows each rollout and lists the Pods again. Typing takes over the
-shell and cancels any remaining commands. Restart replays the sequence.
-The bundled manifest uses `--validate=false` because kubectl cannot
-decode the guest's OpenAPI schema.
+The page submits the claim and both Deployments directly to the guest API
+so PostgreSQL can start before kubectl loads. The same resources are in
+`/tmp/demo.json`. The shell lists the Pods, follows each rollout and lists
+the Pods again. Typing cancels the remaining shell commands while the
+workloads continue starting. Restart replays the sequence.
 
-PostgreSQL 17 stores its cluster on the `postgres` PVC. The guest catalog
+PostgreSQL 17 stores its cluster on the `postgres` PVC. Bazel runs
+`initdb` once in `//website:postgres_snapshot` with the host build of
+the same Nixpkgs PostgreSQL release as the ARM64 guest. The physical
+snapshot assumes compatible 64-bit little-endian PostgreSQL builds.
+SquashFS compresses the tar archive alongside the guest programs.
+On an empty PVC, the PostgreSQL launcher unpacks it into a staging
+directory, syncs it and renames it to `db`. Subsequent boots reuse
+the browser's database, even when the bundled snapshot changes.
+
+The guest catalog
 maps `default/postgres` to `/data/postgres` on Unkernel's dedicated 4 GiB
 sparse ext4 disk. Only claims supplied by the catalog bind through
 `k8s-ir-browser`. The browser launcher checks the resolved writable mount
@@ -98,7 +107,7 @@ Memory and volume graphs scale from zero to fit the last minute of samples.
 
 Each second the sampler reads CPU ticks from `/proc/PID/stat` and
 proportional memory (PSS) from `smaps_rollup` for k8s-ir, PostgreSQL
-(including initdb) and Market. Shared pages count proportionally toward
+and Market. Shared pages count proportionally toward
 each process. **tmpfs & shared** uses the guest's `Shmem` counter minus
 the apps' combined `Pss_Shmem` so those pages count only once.
 **Linux & tools** is the remaining guest usage, including the kernel,

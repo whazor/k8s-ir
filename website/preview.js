@@ -27,6 +27,17 @@ const deployments = workloads.map(([name, image, probe]) => {
   };
 });
 
+export async function deployDemo(vm) {
+  for (const resource of [claim, ...deployments]) {
+    const url = resource === claim ? "http://127.0.0.1:8080/api/v1/namespaces/default/persistentvolumeclaims" : api;
+    const response = await vm.fetch(url, {
+      method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(resource),
+    });
+    const result = await response.text();
+    if (!response.ok) throw Error(`Cannot create ${resource.metadata.name}: ${result}`);
+  }
+}
+
 export const prepareGuest = `
 set -eu
 cd /tmp
@@ -73,7 +84,7 @@ export function openPreview(vm, html, origin = app) {
   document.querySelector("#preview").replaceChildren(frame);
 }
 
-export async function watchPreview(vm) {
+export async function watchPreview(vm, onProgress) {
   const progress = document.querySelector("#progress");
   try {
     for (let attempt = 0; attempt < 120; attempt++) {
@@ -83,12 +94,17 @@ export async function watchPreview(vm) {
         deployment.metadata.name === name && deployment.status?.observedGeneration === deployment.metadata.generation &&
         deployment.status.conditions?.some(c => c.type === "Available" && c.status === "True")));
       if (waiting) {
+        if (items.length) onProgress(waiting[0] === "postgres" ? 65 : 85);
         progress.textContent = waiting[0] === "postgres" ? "Starting PostgreSQL…" : "Waiting for Market list…";
       } else {
+        onProgress(95);
         const health = await vm.fetch(app + "/healthz");
         if (health.ok && await health.text() === "ok") {
           const page = await vm.fetch(app + "/");
-          if (page.ok) return openPreview(vm, await page.text());
+          if (page.ok) {
+            openPreview(vm, await page.text());
+            return true;
+          }
         }
       }
       await new Promise(resolve => setTimeout(resolve, 1000));
@@ -96,5 +112,6 @@ export async function watchPreview(vm) {
     throw Error("App startup timed out. Check kubectl get pods and kubectl logs deploy/postgres.");
   } catch (error) {
     progress.textContent = error.message;
+    return false;
   }
 }
