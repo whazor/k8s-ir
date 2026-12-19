@@ -4,7 +4,7 @@ Our homelab community does unfortunately not test their kubernetes clusters via 
 
 That is why I vibe coded [k8s-ir](https://k8s-ir.nanne.dev/) that implement a single-node Kubernetes distribution written in LLVM-IR, and have its own [Bazel](https://bazel.build/) rules.
 
-Try it out in your browser: https://k8s-ir.nanne.dev/try.html
+Try it out in your browser: <https://k8s-ir.nanne.dev/try.html>
 
 ## Benchmarks
 
