@@ -1,10 +1,11 @@
-load("//build:k8s_ir.bzl", "k8s_ir_process_test", "k8s_ir_test")
+load("//build:k8s_ir.bzl", "k8s_ir_process_test")
+load("//build:state.bzl", "k8s_test")
 
 package(default_visibility = ["//tests:__pkg__"])
 
 exports_files(["smoke_test.py"], visibility = ["//tests/memory:__pkg__"])
 
-[k8s_ir_test(
+[k8s_test(
     name = src.removesuffix("_test.py"),
     src = src,
     users = ["system:admin", "reader"] if src == "access_test.py" else [],

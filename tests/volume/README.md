@@ -120,8 +120,8 @@ k8s_volume_operation(
 Use `k8s_volume(name = "copy", parent = ":initialized")` to name a copy
 without running a build action. Each claim gets its own writable mount.
 You can also use the result directly in another operation or `k8s_volume_test` with
-the same arguments. For an existing `k8s_ir_test` pass
-`volumes = {"dbms/pgdata": ":initialized"}` and create the matching
+the same arguments. For a fresh server, pass
+`volumes = {"dbms/pgdata": ":initialized"}` to `k8s_test` and create the matching
 `k8s-ir-local` PVC in the fixture. The first claim creation consumes the
 restore. Pod replacements keep it. A new claim with the same name starts
 empty. A recipe with several mounts publishes one output group per claim.

@@ -1,4 +1,4 @@
-load("//build:k8s_ir.bzl", "k8s_ir_test")
+load("//build:state.bzl", "k8s_test")
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("@tools//:paths.bzl", "BUSYBOX", "CRUN", "IP", "OPENSSL", "PYTHON", "TEST_PATH")
 load("@policy_tools//:paths.bzl", "GO", "YAML")
@@ -64,7 +64,7 @@ CASES.update({
 test_suite(name = "connectivity", tests = [":" + x.replace("-", "_") for x in UPSTREAM], tags = ["manual"])
 test_suite(name = "all_policies", tests = [":" + x for x in CASES], tags = ["manual"])
 
-k8s_ir_test(
+k8s_test(
     name = "admission",
     src = "admission.py",
     users = ["system:admin", "agent"],

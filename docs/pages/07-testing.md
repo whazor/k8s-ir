@@ -37,9 +37,9 @@ bazel test //tests/api:readiness
 Use a package-local `BUILD.bazel` for a custom image, identity or manifest. This example starts a TLS server, creates a token for the admin user and mounts prepared images.
 
 ```starlark
-load("//build:k8s_ir.bzl", "k8s_ir_test")
+load("//build:state.bzl", "k8s_test")
 
-k8s_ir_test(
+k8s_test(
     name = "nodes",
     src = "nodes.py",
     snapshot = "@conformance_images",
@@ -57,6 +57,8 @@ subprocess.run([os.environ["KUBECTL"], "get", "nodes"], check=True)
 ```
 
 The runner waits for `/readyz` before calling the script. It also exposes `K8S_IR_URL` and `K8S_IR_PID`. Tests that restart the server themselves use `k8s_ir_process_test`.
+
+To reuse prepared state, set `parent` on [`k8s_test`](bazel-rules.html#k8s_test) and move the image and volume declarations to the [checkpoint](bazel-rules.html#k8s_checkpoint). Each test restores its own copy.
 
 ## Test a browser against a restored database
 

@@ -1,11 +1,12 @@
 """Compose independently cached OCI images, volume recipes and API checkpoints."""
 load("@tools//:paths.bzl", "GLIBC_BIN", "PYTHON", "TEST_PATH")
-load("//build:k8s_ir.bzl", _run = "k8s_run", _volume = "k8s_volume")
-load("//build:memory.bzl", "k8s_memory_snapshot", "k8s_memory_test")
+load("//build:k8s_ir.bzl", _run = "k8s_run", _test = "k8s_test", _volume = "k8s_volume")
+load("//build:memory.bzl", "k8s_memory_snapshot")
 load("//build:state_info.bzl", "ImageInfo", "StateInfo", "merge_volumes")
 
 k8s_volume = _volume
 k8s_run = _run
+k8s_test = _test
 
 def _image_impl(ctx):
     return [ImageInfo(ref = ctx.attr.ref, catalog = ctx.file.catalog, inputs = [ctx.file.catalog, ctx.file.inputs], uid = ctx.attr.uid)]
@@ -45,7 +46,7 @@ def _compose(ctx):
         claims[claim] = [f.short_path for f in group.to_list()]
     memory = ctx.file.memory or (parent.memory if parent else None)
     if not memory:
-        fail("A test requires an API checkpoint")
+        fail("k8s_checkpoint requires API state")
     files = [memory]
     for image in images.values():
         files.extend(image.inputs)
@@ -94,11 +95,6 @@ def k8s_checkpoint(name, parent = None, manifests = [], setup = None, ready = No
         )
         memory = ":" + name + "_api"
     _state(name = name, parent = parent, memory = memory, images = images, volumes = volumes, tags = tags, **kwargs)
-
-def k8s_test(name, parent, src, data = [], **kwargs):
-    """Restore a private API server with all declared image roots and PVCs."""
-    native.filegroup(name = name + "_memory", srcs = [parent], output_group = "memory", tags = ["manual"])
-    k8s_memory_test(name = name, snapshot = ":" + name + "_memory", src = src, branch = parent, data = data, **kwargs)
 
 def _native_image(ctx):
     store = ctx.actions.declare_directory(ctx.label.name + ".store")

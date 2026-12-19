@@ -10,7 +10,7 @@ Test **Market list**, the shopping app from Try it. Bazel builds the same C serv
 
 | What the test needs to prove | Recommended starting point |
 | --- | --- |
-| An API request works on an empty cluster | Use [`k8s_ir_test`](testing.html#declare-a-fixture) and start a fresh server. |
+| An API request works on an empty cluster | Use [`k8s_test`](testing.html#declare-a-fixture) and start a fresh server. |
 | An application works with an existing schema or dataset | Prepare a [volume](volumes.html) with `k8s_run`. Share the migrated layer across tests. |
 | Several tests need the same CRDs, manifests or API objects | Save the prepared server with `k8s_checkpoint` and attach the required images and volumes. |
 | CloudNativePG provisions a working primary | Cache the CRDs and run the [real controller](#test-cloudnativepg) in each test. |

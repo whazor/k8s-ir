@@ -2,11 +2,14 @@
 
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("@tools//:paths.bzl", "CRIU", "OPENSSL", "PYTHON", "TEST_PATH")
+load("//build:memory.bzl", "k8s_memory_test")
 load("//build:state_info.bzl", "ImageInfo", "StateInfo", "merge_volumes")
 
-def k8s_ir_test(
+def k8s_test(
         name,
-        src,
+        parent = None,
+        src = None,
+        data = [],
         images = None,
         layers = None,
         volumes = {},
@@ -15,26 +18,46 @@ def k8s_ir_test(
         nix_image = None,
         tls = False,
         users = [],
-        data = [],
         args = [],
         env = {},
         tags = [],
         **kwargs):
-    """Run a script against a fresh server with KUBECONFIG, KUBECTL and K8S_IR_PID.
+    """Run src against a fresh server or a private restore of parent.
 
-    Choose a raw OCI catalog (images and layers), a prepared image_snapshot
-    repository, or a realized Nix image. Volumes map namespace/claim to a
-    snapshot target. Users get fresh bearer tokens over TLS, first user active.
+    Fresh tests can select an OCI catalog (images and layers), a prepared
+    snapshot repository or a Nix image. Restored tests inherit image roots
+    and PVCs from their k8s_checkpoint. The first user is active in KUBECONFIG.
     """
+    if not src:
+        fail("k8s_test requires a script in src")
+    if len(users) != len(depset(users).to_list()):
+        fail("test identities must be unique")
+    if parent != None:
+        if images or layers or snapshot or nix_image or volumes:
+            fail("With parent, declare images and volumes on k8s_checkpoint")
+        if env or tls:
+            fail("env and tls are only supported on fresh servers. Use users for authenticated restores")
+        native.filegroup(name = name + "_memory", srcs = [parent], output_group = "memory", tags = ["manual"])
+        k8s_memory_test(
+            name = name,
+            snapshot = ":" + name + "_memory",
+            branch = parent,
+            src = src,
+            users = users,
+            block_cow = block_cow,
+            data = data,
+            args = args,
+            tags = tags,
+            **kwargs
+        )
+        return
+
     if bool(images) != bool(layers):
         fail("images and layers must be supplied together")
     if len([v for v in [images, snapshot, nix_image] if v]) > 1:
         fail("select only one image source")
     if volumes and not (images or snapshot):
         fail("restoring volumes requires an image catalog")
-    if len(users) != len(depset(users).to_list()):
-        fail("test identities must be unique")
-
     inputs = [Label("//build:cluster.py"), Label("//:server"), Label("@kubectl//file"), src]
     settings = dict({"PATH": TEST_PATH}, **env)
     if images:
@@ -258,7 +281,7 @@ def k8s_volume_test(name, volumes, mounts, image, images = None, layers = None, 
         fail("a check script is required")
     if not volumes or sorted(volumes) != sorted(mounts):
         fail("volumes and mounts must have the same nonempty set of claim names")
-    k8s_ir_test(
+    k8s_test(
         name = name,
         src = Label("//build:operation.py"),
         images = images,

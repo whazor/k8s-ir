@@ -1,4 +1,4 @@
-"""Run one upstream spec against the cluster provided by k8s_ir_test."""
+"""Run one upstream spec against the cluster provided by k8s_test."""
 import os
 from pathlib import Path
 import subprocess

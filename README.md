@@ -272,9 +272,9 @@ For a fixture with its own inputs, declare the test in its directory's
 `BUILD.bazel`.
 
 ```starlark
-load("//build:k8s_ir.bzl", "k8s_ir_test")
+load("//build:state.bzl", "k8s_test")
 
-k8s_ir_test(
+k8s_test(
     name = "my_api_test",
     src = "check.py",
     snapshot = "@conformance_images",
@@ -284,7 +284,10 @@ k8s_ir_test(
 )
 ```
 
-The [test rule](build/k8s_ir.bzl) starts a fresh server on a random loopback
+To start from existing state, set `parent` to a [`k8s_checkpoint`](tests/state/BUILD.bazel)
+target and declare images and volumes on that checkpoint. Each test restores a private copy.
+
+Without `parent`, the [test rule](build/k8s_ir.bzl) starts a fresh server on a random loopback
 port, waits for `/readyz`, runs the Python script or executable, and stops
 the server. The child receives `KUBECONFIG`, `KUBECTL` (absolute executable
 path), `K8S_IR_URL`, `K8S_IR_PID` and an isolated home. Declare any additional

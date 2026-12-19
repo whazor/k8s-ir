@@ -32,7 +32,7 @@ Load the five rules from [//build:state.bzl](../../build/state.bzl).
 | `k8s_volume` | An empty filesystem layer |
 | `k8s_run` | One new layer per mounted claim after a successful foreground Pod exit |
 | `k8s_checkpoint` | A CRIU API checkpoint, files in `/state`, and references to the branch's image and volume inputs |
-| `k8s_test` | The result of a shell or Python test running in a private restore |
+| `k8s_test` | Test result from a fresh server or a private restore of `parent` |
 
 Use `k8s_run` with `image`, matching `volumes` and `mounts` dictionaries,
 and either an argv list in `command` or a shell recipe in `src`. Subsequent

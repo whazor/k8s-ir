@@ -1,4 +1,4 @@
-load("//build:k8s_ir.bzl", "k8s_ir_test")
+load("//build:state.bzl", "k8s_test")
 load("@tools//:paths.bzl", "BUSYBOX", "GIT", "PYTHON", "TEST_PATH")
 
 package(default_visibility = ["//tests:__pkg__"])
@@ -15,7 +15,7 @@ genrule(
 
 filegroup(name = "layers", srcs = ["config.json", "busybox.tar"])
 
-k8s_ir_test(
+k8s_test(
     name = "flux",
     src = "flux_test.py",
     images = "images.json",
@@ -30,7 +30,7 @@ filegroup(
     visibility = ["//tests/immich:__pkg__"],
 )
 
-k8s_ir_test(
+k8s_test(
     name = "gitops",
     src = "gitops.py",
     images = "@gitops_assets//:images.json",

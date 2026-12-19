@@ -1,10 +1,10 @@
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
-load("//build:k8s_ir.bzl", "k8s_ir_test")
+load("//build:state.bzl", "k8s_test")
 load("@tools//:paths.bzl", "BUSYBOX", "GIT", "TEST_PATH")
 
 package(default_visibility = ["//tests:__pkg__"])
 
-k8s_ir_test(
+k8s_test(
     name = "immich_stack",
     src = "immich_test.py",
     snapshot = "@immich_images",

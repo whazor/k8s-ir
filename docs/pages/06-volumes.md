@@ -47,7 +47,7 @@ Point `parent` at a volume or a completed recipe. Bazel reuses the same layer fi
 k8s_volume(name = "from_seed", parent = ":seed")
 ```
 
-Pass `volumes = {"default/left": ":from_seed", "default/right": ":seed"}` and `snapshot = "@conformance_images"` to [k8s_ir_test](testing.html#declare-a-fixture). Create matching `k8s-ir-local` claims in the test. Each claim gets its own writable mount, even if both point directly at `:seed`. Replacing a Pod keeps the data. Recreating a claim starts empty.
+Pass `volumes = {"default/left": ":from_seed", "default/right": ":seed"}` and `snapshot = "@conformance_images"` to [k8s_test](testing.html#declare-a-fixture). Create matching `k8s-ir-local` claims in the test. Each claim gets its own writable mount, even if both point directly at `:seed`. Replacing a Pod keeps the data. Recreating a claim starts empty.
 
 Use `k8s_run(parent = ":initialized", name = "migrated", src = "migrate.sh")` to save a change for later tests. The recipe inherits its parent's image and mounts. Writes made inside a test disappear when the test ends.
 
@@ -66,7 +66,7 @@ k8s_run(
 )
 ```
 
-The same option works on `k8s_test`, `k8s_browser_test`, `k8s_ir_test` and `k8s_volume_test`. Choose it independently for each consumer. Both backends read and write the same Bazel archives.
+The same option works on `k8s_test`, `k8s_browser_test` and `k8s_volume_test`. Choose it independently for each consumer. Both backends read and write the same Bazel archives.
 
 One single-threaded IR FUSE process serves all restored claims in a test or recipe. Each claim gets its own directory, writable OverlayFS layer and record of changed pages. The runner bind-mounts only the requested directories into each Pod. Claims can share the same parent files while writing separate 4 KiB pages, even if they change the same file. The helper exits when the test or recipe ends. It needs read and write access to `/dev/fuse` on the runner.
 
