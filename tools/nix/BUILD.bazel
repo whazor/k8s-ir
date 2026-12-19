@@ -1,0 +1,12 @@
+load("@tools//:paths.bzl", "PYTHON")
+load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
+
+exports_files(["prepare.py"], visibility = ["//visibility:public"])
+
+sh_binary(
+    name = "prepare",
+    visibility = ["//:__pkg__"],
+    srcs = ["prepare.sh"],
+    args = [PYTHON + "/bin/python3", "$(location @hello//:image)"],
+    data = ["prepare.py", "@hello//:image"],
+)

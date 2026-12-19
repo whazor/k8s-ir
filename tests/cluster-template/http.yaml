@@ -1,0 +1,53 @@
+# Local companion to the HelmRelease for offline tests.
+apiVersion: v1
+kind: Service
+metadata:
+  name: echo
+spec:
+  selector:
+    app: echo
+  ports:
+    - port: 80
+      targetPort: 8080
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: echo-page
+data:
+  index.html: |
+    <!doctype html>
+    <html lang="en">
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Echo · k8s-ir</title>
+    <style>
+      body { margin: 0; min-height: 100svh; display: grid; place-items: center;
+             background: #10191d; color: #eef7f7; font: 1.1rem system-ui; }
+      h1 { font-size: clamp(4rem, 14vw, 9rem); letter-spacing: -.06em; margin: 0; }
+      p { color: #83dcc6; font-family: monospace; }
+    </style>
+    <main>
+      <h1>Echo</h1>
+      <p>echo.${SECRET_DOMAIN}</p>
+    </main>
+    </html>
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: echo
+  labels:
+    app: echo
+spec:
+  containers:
+    - name: http
+      image: local/echo:busybox
+      command: ["/bin/busybox", "httpd", "-f", "-p", "8080", "-h", "/www"]
+      volumeMounts:
+        - name: page
+          mountPath: /www
+  volumes:
+    - name: page
+      configMap:
+        name: echo-page

@@ -1,0 +1,19 @@
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
+load("@tools//:paths.bzl", "OPENSSL", "PYTHON", "TEST_PATH")
+
+sh_test(
+    name = "k3s",
+    srcs = ["compare.sh"],
+    args = [
+        PYTHON + "/bin/python3",
+        OPENSSL + "/bin/openssl",
+        "$(location @k3s_reference//file)",
+        "$(location @kubectl//file)",
+        "$(location //:server)",
+        "$(location compare.py)",
+    ],
+    data = ["@k3s_reference//file", "@kubectl//file", "//:server", "compare.py"],
+    env = {"PATH": TEST_PATH},
+    tags = ["manual", "local"],
+    size = "medium",
+)

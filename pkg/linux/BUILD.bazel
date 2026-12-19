@@ -1,0 +1,5 @@
+load("//build:bindings.bzl", "bindings")
+load("//build:ir.bzl", "ir_listing")
+
+bindings(name = "wrappers", header = "imports.h", imports = "imports.txt")
+ir_listing(name = "imports_ir", module = ":wrappers")

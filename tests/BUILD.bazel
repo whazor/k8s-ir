@@ -1,0 +1,23 @@
+package(default_visibility = ["//:__pkg__"])
+
+exports_files(["client.py"], visibility = ["//tests:__subpackages__"])
+
+# Keep the original suite names for callers. Each package owns its sources.
+[test_suite(
+    name = name,
+    tests = ["//tests/%s:%s" % (package_name, name)],
+    tags = ["manual"] if name in ["benchmark", "immich_stack", "volume_graph", "volume_small_wal", "volume_copy_up"] else [],
+) for package_name, names in {
+    "api": ["access", "controller_api", "persistence", "smoke"],
+    "catalog": ["catalog"],
+    "cluster-template": ["flux", "gitops"],
+    "immich": ["immich_stack"],
+    "runtime": ["benchmark", "runtime", "workloads"],
+    "volume": ["volume_copy_up", "volume_graph", "volume_small_wal"],
+}.items() for name in names]
+
+[test_suite(
+    name = group,
+    tests = ["//tests/conformance:" + group],
+    tags = [] if group == "upstream" else ["manual"],
+) for group in ["dns", "endpointslices", "init", "api_lifecycle", "jobs", "lifecycle", "subpaths", "volumes", "upstream", "conformance"]]

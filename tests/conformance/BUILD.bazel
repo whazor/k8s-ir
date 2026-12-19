@@ -1,0 +1,21 @@
+load("@conformance_cases//:cases.bzl", "CASES", "GROUPS")
+load("//build:k8s_ir.bzl", "k8s_ir_test")
+
+[k8s_ir_test(
+    name = name,
+    src = "case.py",
+    snapshot = "@conformance_images",
+    users = ["system:admin"],
+    args = ["$(location @kubernetes_tests//:e2e.test)"],
+    data = ["@kubernetes_tests//:e2e.test"],
+    env = {"K8S_IR_CASE": title},
+    tags = ["manual"],
+    timeout = "long",
+) for name, title in CASES.items()]
+
+[test_suite(
+    name = group,
+    tests = [":" + name for name in names],
+    tags = ["manual"],
+    visibility = ["//tests:__pkg__"],
+) for group, names in GROUPS.items()]

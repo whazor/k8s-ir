@@ -1,0 +1,20 @@
+load("//build:k8s_ir.bzl", "k8s_ir_process_test", "k8s_ir_test")
+
+package(default_visibility = ["//tests:__pkg__"])
+
+[k8s_ir_test(
+    name = src.removesuffix("_test.py"),
+    src = src,
+    users = ["system:admin", "reader"] if src == "access_test.py" else [],
+    data = ["//tests:client.py"],
+    env = {"PYTHONPATH": "tests"},
+    size = "small",
+) for src in glob(["*_test.py"])]
+
+k8s_ir_process_test(
+    name = "persistence",
+    src = "persistence.py",
+    data = ["//tests:client.py"],
+    env = {"PYTHONPATH": "build:tests"},
+    size = "small",
+)

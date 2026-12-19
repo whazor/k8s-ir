@@ -1,0 +1,29 @@
+load("//build:bindings.bzl", "bindings")
+load("//build:ir.bzl", "ir_object", "ir_program")
+load("@tools//:paths.bzl", "CLANG", "TEST_PATH")
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
+
+bindings(name = "fixture", header = "fixture.h", imports = "imports.txt")
+
+ir_object(name = "caller", src = "check.ll", bindings = ":fixture")
+
+ir_program(name = "checked", modules = [":caller", ":fixture"])
+
+genrule(
+    name = "executable",
+    srcs = [":checked", "native.c", "fixture.h"],
+    outs = ["probe"],
+    cmd = CLANG + "/bin/clang -O2 $(location :checked) $(location native.c) -o $@",
+    executable = True,
+    tags = ["no-remote"],
+)
+
+sh_test(
+    name = "abi",
+    srcs = ["check.sh"],
+    args = ["$(location :executable)", "$(location //tools/bindgen:assemble)", "$(location :fixture)", "$(location //:optimized_ir)"],
+    data = [":executable", "//tools/bindgen:assemble", ":fixture", "//:optimized_ir"],
+    env = {"PATH": TEST_PATH},
+    size = "small",
+    tags = ["local"],
+)

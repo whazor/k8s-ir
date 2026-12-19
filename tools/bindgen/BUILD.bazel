@@ -1,0 +1,18 @@
+load("@tools//:paths.bzl", "CLANG", "CLANG_DEV", "CLANG_LIB", "LLVM_DEV", "LLVM_LIB")
+
+package(default_visibility = ["//:__subpackages__"])
+
+[genrule(
+    name = name,
+    srcs = [name + ".cc"],
+    outs = [name + ".bin"],
+    executable = True,
+    cmd = """
+        {cc}/bin/clang++ -std=c++17 -O0 -g0 -fno-rtti \
+          -isystem {cdev}/include -isystem {dev}/include $< \
+          -L{clib}/lib -L{lib}/lib -Wl,-rpath,{clib}/lib:{lib}/lib \
+          {extra} -lLLVM -o $@
+    """.format(cc = CLANG, cdev = CLANG_DEV, dev = LLVM_DEV, clib = CLANG_LIB, lib = LLVM_LIB,
+               extra = "-lclang-cpp" if name == "headers" else ""),
+    tags = ["no-remote"],
+) for name in ["headers", "assemble"]]

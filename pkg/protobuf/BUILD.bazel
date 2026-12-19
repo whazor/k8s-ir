@@ -1,0 +1,12 @@
+load("//build:ir.bzl", "ir_object")
+load("@tools//:paths.bzl", "PYTHON")
+
+genrule(
+    name = "tables",
+    srcs = ["descriptors.py", "decode.ll", "secret.proto", "@crd_proto//file", "@meta_proto//file", "@runtime_proto//file"],
+    outs = ["wire.ll"],
+    cmd = PYTHON + "/bin/python3 $(SRCS) > $@",
+    tags = ["no-remote"],
+)
+
+ir_object(name = "wire", src = ":tables")

@@ -1,0 +1,46 @@
+load("//build:k8s_ir.bzl", "k8s_ir_test")
+load("@tools//:paths.bzl", "BUSYBOX", "GIT", "PYTHON", "TEST_PATH")
+
+package(default_visibility = ["//tests:__pkg__"])
+
+filegroup(name = "manifests", srcs = glob(["kubernetes/**/*.yaml"]))
+
+genrule(
+    name = "echo_image",
+    srcs = ["image.py"],
+    outs = ["images.json", "config.json", "busybox.tar"],
+    cmd = PYTHON + "/bin/python3 $< " + BUSYBOX + "/bin/busybox $(RULEDIR)",
+    tags = ["no-remote-exec"],
+)
+
+filegroup(name = "layers", srcs = ["config.json", "busybox.tar"])
+
+k8s_ir_test(
+    name = "flux",
+    src = "flux_test.py",
+    images = "images.json",
+    layers = ":layers",
+    data = ["//tests:client.py", "serve.py", "http.yaml", ":manifests", "@flux_cli//:flux"],
+    env = {"PYTHONPATH": "tests", "FLUX": "$(location @flux_cli//:flux)"},
+)
+
+filegroup(
+    name = "controllers",
+    srcs = ["gitops.py", "serve.py", "@gitops_assets//:controllers"],
+    visibility = ["//tests/immich:__pkg__"],
+)
+
+k8s_ir_test(
+    name = "gitops",
+    src = "gitops.py",
+    images = "@gitops_assets//:images.json",
+    layers = "@gitops_assets//:layers",
+    data = ["serve.py", "@gitops_assets//:controllers", "@gitops_assets//:chart/manifest.json", "@flux_cli//:flux", ":manifests"],
+    env = {
+        "PATH": GIT + "/bin:" + TEST_PATH,
+        "FLUX": "$(location @flux_cli//:flux)",
+        "CHART": "$(location @gitops_assets//:chart/manifest.json)",
+    },
+    tags = ["local"],
+    timeout = "moderate",
+)

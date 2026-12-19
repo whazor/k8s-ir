@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+bazel build //:server //:kubectl
+mkdir -p .direnv
+bundle="$PWD/.direnv/bundle-v2"
+if [[ ! -s "$bundle/image" ]]; then
+  bazel run //:prepare -- "$bundle"
+fi
+bgjob add k8s-ir -- env K8S_IR_BUNDLE="$bundle" K8S_IR_NETWORK="${K8S_IR_NETWORK:-isolated}" \
+  K8S_IR_CGROUP="${K8S_IR_CGROUP:-}" bash -ec '
+  port="$(localhttp k8s-ir)"
+  sed "s/:PORT/:$port/" dev/kubeconfig.in > .direnv/kubeconfig.tmp
+  mv .direnv/kubeconfig.tmp .direnv/kubeconfig
+  exec ./bazel-bin/k8s-ir "$port"
+'

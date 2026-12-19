@@ -1,0 +1,72 @@
+Testing | test
+
+# Testing with Bazel
+
+Give each case a separate target, fresh cluster and independent cache entry. A failed test can be rerun by its label.
+
+## Choose a fixture
+
+Bazel discovers files ending in `_test.py` inside these packages.
+
+| Directory | Cluster setup |
+| --- | --- |
+| `tests/api` | Empty HTTP server |
+| `tests/runtime` | Prepared Nix hello image |
+| `tests/catalog` | HTTPS and a shared OCI image snapshot |
+
+Add `tests/api/readiness_test.py` with this content.
+
+```python
+from client import Client
+
+api = Client()
+assert api("/readyz") == b"ok"
+assert api("/api/v1/nodes")["items"][0]["metadata"]["name"] == "local"
+```
+
+Bazel removes the filename suffix to derive the label.
+
+```bash
+bazel test //tests/api:readiness
+```
+
+## Declare a fixture
+
+Use a package-local `BUILD.bazel` for a custom image, identity or manifest. This example starts a TLS server, creates a token for the admin user and mounts prepared images.
+
+```starlark
+load("//build:k8s_ir.bzl", "k8s_ir_test")
+
+k8s_ir_test(
+    name = "nodes",
+    src = "nodes.py",
+    snapshot = "@conformance_images",
+    users = ["system:admin"],
+)
+```
+
+Create `nodes.py` beside it. The runner sets `KUBECONFIG` for the first user and passes the path to the pinned kubectl.
+
+```python
+import os
+import subprocess
+
+subprocess.run([os.environ["KUBECTL"], "get", "nodes"], check=True)
+```
+
+The runner waits for `/readyz` before calling the script. It also exposes `K8S_IR_URL` and `K8S_IR_PID`. Tests that restart the server themselves use `k8s_ir_process_test`.
+
+## Control cache reuse
+
+```bash
+bazel test --jobs=2 //...
+bazel test //tests/catalog:probes --nocache_test_results --test_output=all
+```
+
+The first command runs all default targets. The second forces a new cluster for one check while keeping build outputs and staged images. Declare extra files with `data` so Bazel can invalidate the right test.
+
+## Explore the suites
+
+- [GitOps](gitops.html) deploys a chart and recovers from a broken readiness probe.
+- [Immich](immich.html) tests real application state across Pod replacement.
+- [Conformance](conformance.html) runs individual upstream Kubernetes specifications.

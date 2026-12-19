@@ -1,0 +1,20 @@
+load("//build:k8s_ir.bzl", "k8s_ir_process_test")
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
+load("@tools//:paths.bzl", "BUSYBOX", "CRUN", "IP", "PYTHON", "TEST_PATH")
+
+k8s_ir_process_test(
+    name = "rootless",
+    src = "check.py",
+    args = [BUSYBOX + "/bin/busybox", "rootless"],
+)
+
+sh_test(
+    name = "ebpf",
+    srcs = ["vm.sh"],
+    args = ["$(location @net_vm//:vm.env)", "$(location //:server)", BUSYBOX + "/bin/busybox",
+            PYTHON, IP + "/bin/ip", CRUN + "/bin/crun"],
+    data = ["//:server", "//build:cluster.py", "check.py", "@net_vm//:vm.env"],
+    env = {"PATH": TEST_PATH},
+    tags = ["manual", "local"],
+    size = "medium",
+)

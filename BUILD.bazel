@@ -1,0 +1,98 @@
+load("//build:sqlite.bzl", "sqlite_program")
+load("//build:ir.bzl", "ir_object", "ir_program", "ir_listing")
+load("@tools//:paths.bzl", "BPF", "JANSSON", "IP", "CLANG", "CRUN", "EVENT", "EVENT_SSL", "PYTHON", "SQLITE", "SSL", "TEST_PATH")
+
+filegroup(
+    name = "bazel_files",
+    srcs = [".bazelversion", "BUILD.bazel", "MODULE.bazel"],
+)
+
+# Schema initialization is ordered. Source discovery stays inside each package.
+PACKAGES = ["storage", "apiserver", "admission", "auth", "runtime", "network", "watch", "controllers"]
+
+SQL = ["//pkg/%s:sql" % pkg for pkg in PACKAGES]
+
+OBJECTS = ["//cmd/server:object", "//pkg/protobuf:wire"] + [
+    "//pkg/%s:objects" % pkg
+    for pkg in PACKAGES
+] + [":sql_data", ":data", "//pkg/linux:wrappers"]
+
+genrule(
+    name = "embedded",
+    srcs = ["//build:embed.py", "//pkg/network:connect4"],
+    outs = ["embedded.ll"],
+    cmd = PYTHON + "/bin/python3 $(location //build:embed.py) " + CRUN + "/bin/crun " + IP + "/bin/ip $(location //pkg/network:connect4) > $@",
+    tags = ["no-remote"],
+)
+
+ir_object(name = "data", src = ":embedded")
+
+sqlite_program(
+    name = "sqlite",
+    srcs = SQL,
+    statements = ["input", "lookup_env", "probe_result", "result", "subscribe_sql"],
+    scripts = ["dispatch", "read_dispatch", "expire", "probe_due", "publish", "running", "set_step"],
+)
+
+ir_object(name = "sql_data", src = ":sqlite")
+
+filegroup(
+    name = "sqlite_runtime",
+    srcs = [":sql_data", "//pkg/storage:program"],
+    visibility = ["//tests/sqlite:__pkg__"],
+)
+
+ir_program(name = "optimized", modules = OBJECTS)
+ir_listing(name = "optimized_ir", module = ":optimized")
+
+genrule(
+    name = "server",
+    visibility = ["//visibility:public"],
+    srcs = [":optimized"],
+    outs = ["k8s-ir"],
+    cmd = """
+        {clang}/bin/clang -O2 -Wno-override-module -Wno-unused-command-line-argument $(SRCS) \
+          -L{event}/lib -L{sqlite}/lib -Wl,-rpath,{event}/lib:{sqlite}/lib \
+          -L{tls}/lib -L{ssl}/lib -Wl,-rpath,{tls}/lib:{ssl}/lib \
+          -L{json}/lib -Wl,-rpath,{json}/lib -ljansson -L{bpf}/lib -Wl,-rpath,{bpf}/lib -lbpf -levent_openssl -lssl -lcrypto -levent -lsqlite3 -o $@
+        # Use the real schema, triggers and function registrations without binding a socket.
+        env -i $@ --check-sql
+    """.format(json = JANSSON, bpf = BPF, tls = EVENT_SSL, ssl = SSL, clang = CLANG, event = EVENT, sqlite = SQLITE),
+    executable = True,
+    tags = ["no-remote"],
+)
+
+alias(name = "prepare", actual = "//tools/nix:prepare")
+
+[test_suite(
+    name = target,
+    tests = ["//tests:" + target],
+    tags = ["manual"] if target in ["conformance", "benchmark"] else [],
+) for target in ["access", "persistence", "gitops", "flux", "smoke", "workloads", "runtime", "upstream", "conformance", "benchmark"]]
+
+genrule(
+    name = "kubectl",
+    srcs = ["@kubectl//file"],
+    outs = ["dev/kubectl"],
+    cmd = "PATH=" + TEST_PATH + " cp $< $@",
+    executable = True,
+    tags = ["no-remote"],
+)
+
+test_suite(
+    name = "immich",
+    tests = ["//tests:immich_stack"],
+    tags = ["manual"],
+)
+
+test_suite(
+    name = "volume_graph",
+    tests = ["//tests:volume_graph"],
+    tags = ["manual"],
+)
+
+test_suite(
+    name = "volume_sizes",
+    tests = ["//tests:volume_graph", "//tests:volume_small_wal", "//tests:volume_copy_up"],
+    tags = ["manual"],
+)

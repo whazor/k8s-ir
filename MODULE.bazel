@@ -1,0 +1,114 @@
+module(name = "k8s-ir")
+
+bazel_dep(name = "rules_shell", version = "0.6.1")
+
+toolchain = use_repo_rule("//build:tools.bzl", "nix_tools")
+toolchain(name = "tools")
+
+http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
+http_archive(
+    name = "kubernetes_tests",
+    urls = ["https://dl.k8s.io/release/v1.34.1/kubernetes-test-linux-amd64.tar.gz"],
+    sha256 = "140b4046b44ca04ce7b46d3a6f1e24304509c171a83ebe965cc0bc77e3932538",
+    strip_prefix = "kubernetes/test/bin",
+    build_file_content = 'exports_files(["e2e.test"])',
+)
+
+conformance_cases = use_repo_rule("//build:conformance.bzl", "conformance_cases")
+conformance_cases(name = "conformance_cases", runner = "@kubernetes_tests//:e2e.test", tools = "@tools//:result", expected = 424)
+
+http_file = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_file")
+http_file(
+    name = "kubectl",
+    urls = ["https://dl.k8s.io/release/v1.34.1/bin/linux/amd64/kubectl"],
+    sha256 = "7721f265e18709862655affba5343e85e1980639395d5754473dafaadcaa69e3",
+    executable = True,
+)
+
+nix_image = use_repo_rule("//build:tools.bzl", "nix_image")
+nix_image(name = "hello", src = "//images:hello.nix")
+
+# Test-only reference. Nothing in the native server depends on K3s.
+http_file(
+    name = "k3s_reference",
+    urls = ["https://github.com/k3s-io/k3s/releases/download/v1.34.1%2Bk3s1/k3s"],
+    sha256 = "ec8958fe1363a32d50e028b5e3411c04b0dbd0316fab33524e8094352b78f6a3",
+    executable = True,
+)
+
+# Fetched only for the manual, isolated eBPF kernel integration test.
+network_vm = use_repo_rule("//build:tools.bzl", "network_vm")
+network_vm(name = "net_vm")
+
+# Linux amd64 manifests from test/utils/image/manifest.go in Kubernetes v1.34.1.
+oci_catalog = use_repo_rule("//build:oci.bzl", "oci_catalog")
+oci_catalog(
+    name = "e2e_images",
+    images = {
+        "e2e-test-images/agnhost:2.56": "30ffacb713aad721881f1c11a768df228bfad3dc366d268e82b02fc43511dfa4",
+        "e2e-test-images/busybox:1.37.0-1": "3d020796a9b403c8a1b6d6fff8ca58eb4c524e8bfad99d084538bbcbdb85bac9",
+        "e2e-test-images/httpd:2.4.38-4": "21e720a020bf8d492b5dd2fe0f31a5205021176f505ecf35b10177f8bfd68980",
+        "e2e-test-images/jessie-dnsutils:1.7": "f64f32aabd0d0eb2e8802bf5ab8508a649af07e26514ebb46253cde785055560",
+        "e2e-test-images/nginx:1.14-4": "c42b04e8cf71231fac5dbc833366f7ce2ae78ef8b9df4304fcb83edcd495f69f",
+        "pause:3.10.1": "e5b941ef8f71de54dc3a13398226c269ba217d06650a21bd3afcf9d890cf1f41",
+    },
+)
+
+# Generate wire descriptors against the same API release as e2e.test.
+http_file(
+    name = "crd_proto",
+    urls = ["https://raw.githubusercontent.com/kubernetes/kubernetes/v1.34.1/staging/src/k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1/generated.proto"],
+    sha256 = "0cd0ef665dbcad6672ad61531e370f90fcfe9864d043c9f9cc66f79a7a7239fb",
+)
+http_file(
+    name = "meta_proto",
+    urls = ["https://raw.githubusercontent.com/kubernetes/kubernetes/v1.34.1/staging/src/k8s.io/apimachinery/pkg/apis/meta/v1/generated.proto"],
+    sha256 = "ffc98d709e9d139e60460ee7a4fd526baf3baf1176a51859a7ba092eb26875cc",
+)
+http_file(
+    name = "runtime_proto",
+    urls = ["https://raw.githubusercontent.com/kubernetes/kubernetes/v1.34.1/staging/src/k8s.io/apimachinery/pkg/runtime/generated.proto"],
+    sha256 = "19a098984ebde051f717387ef35ae0069104eab9c0534a4bb37470ea1d47fcc9",
+)
+
+http_archive(
+    name = "flux_cli",
+    urls = ["https://github.com/fluxcd/flux2/releases/download/v2.10.2/flux_2.10.2_linux_amd64.tar.gz"],
+    sha256 = "bb8d4e122bbd22224ecbbd519e0ef65d74e2468410f4293ad56926d1db769544",
+    build_file_content = 'exports_files(["flux"])',
+)
+
+registry_assets = use_repo_rule("//build:registry.bzl", "registry_assets")
+registry_assets(
+    name = "gitops_assets",
+    images = {
+        "ghcr.io/home-operations/charts/echo@0.2.7": "f94ef2b63f88471902412b5e9f796d30c98870f3b18a51b8f06d526793dc42b9",
+        "ghcr.io/home-operations/echo@sha256:b7742b1bfcf61d4f8ee47d91fbb299f11f71a6e316f8d4957cb1e8659a860a9c": "47876882a00ce6fec5708dbd70cfd38683a45c2c04766782776a873540750b24",
+    },
+    # Linux amd64 executable layers matching flux install --export v2.10.2.
+    binaries = {
+        "helm-controller": "9abb3f49be03040f5f705c1a32e790c94e114b7c5cf2a05272ff3c35d0299a2f",
+        "kustomize-controller": "30cdbd67a12291a352f2c57e3cdc4ff24cdb9442d36af55c4fa20ca8bee60e79",
+        "source-controller": "fa70bc5955ec440ac3d6ca5d13c45160095a850098276f7ab2a66edaf310e5f6",
+        "source-watcher": "3638dfa6ecb1dd226a68a376d20a93d95de741d04770215539f6cdda0c9a180b",
+    },
+)
+
+# Immich 3.4.2, its VectorChord image, Dragonfly and bjw-s app-template (linux/amd64).
+registry_assets(
+    name = "immich_assets",
+    images = {
+        "ghcr.io/bjw-s-labs/helm/app-template@5.4.0": "40269a78a91c82d942218a170e0f45060623566284e265e03562506287a884c1",
+        "ghcr.io/immich-app/immich-server:v3.4.2@sha256:fc880c1bf665b4aab1e74c15e56ab871225989cd546536e6b77e771869af06bd": "17eee2e51be12fe7c2d0bc0b5a851c5ffbdf62fca97b975373df7c5d62a13b4b",
+        "ghcr.io/immich-app/immich-machine-learning:v3.4.2": "72db2089878746176c1a5083272cd2d73e4270f839596b42bdf6b12887bbbb89",
+        "ghcr.io/immich-app/postgres:14-vectorchord0.4.3-pgvectors0.2.0": "b1d33572a9a0634aa6d344077467ad32847812a37fa3859f702952cba22a2f55",
+        "ghcr.io/dragonflydb/dragonfly:v1.36.0": "748447aa24ee7d14e28bb9bc2869dc62c1e14396bff6df8c83e8e9a6643eb65d",
+    },
+)
+
+image_snapshot = use_repo_rule("//build:image_snapshot.bzl", "image_snapshot")
+image_snapshot(name = "conformance_images", index = "@e2e_images//:images.json", tools = "@tools//:result")
+image_snapshot(name = "immich_images", index = "@immich_assets//:images.json", tools = "@tools//:result")
+
+docs_tools = use_repo_rule("//docs:tools.bzl", "docs_tools")
+docs_tools(name = "docs_tools")

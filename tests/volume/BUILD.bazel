@@ -1,0 +1,70 @@
+load("//build:k8s_ir.bzl", "k8s_volume", "k8s_volume_operation", "k8s_volume_test")
+load("@tools//:paths.bzl", "PYTHON", "TEST_PATH")
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
+
+package(default_visibility = ["//tests:__pkg__"])
+
+PG_IMAGE = "ghcr.io/immich-app/postgres:14-vectorchord0.4.3-pgvectors0.2.0"
+
+k8s_volume(name = "empty_volume", tags = ["manual"])
+
+[k8s_volume_operation(
+    name = prefix + step,
+    src = ("small_init" if prefix == "pg_small_" and step == "init" else step) + ".sh",
+    image = PG_IMAGE,
+    images = "@immich_assets//:images.json",
+    layers = "@immich_assets//:layers",
+    volumes = {"data": ":" + prefix + parent if parent else ":empty_volume"},
+    mounts = {"data": "/data"},
+    uid = 999,
+    tags = ["manual"],
+) for prefix in ["pg_", "pg_small_"] for step, parent in [
+    ("init", None),
+    ("migrate", "init"),
+    ("left", "migrate"),
+    ("right", "migrate"),
+]]
+
+[k8s_volume_test(
+    name = name,
+    src = "check.sh",
+    image = PG_IMAGE,
+    images = "@immich_assets//:images.json",
+    layers = "@immich_assets//:layers",
+    volumes = {"parent": ":" + prefix + "migrate", "left": ":" + prefix + "left", "right": ":" + prefix + "right"},
+    mounts = {"parent": "/parent", "left": "/left", "right": "/right"},
+    uid = 999,
+    tags = ["manual"],
+) for name, prefix in [("volume_graph", "pg_"), ("volume_small_wal", "pg_small_")]]
+
+sh_test(
+    name = "volume_copy_up",
+    srcs = ["//build:cluster.sh"],
+    args = [PYTHON + "/bin/python3", "$(location copy_up_test.py)"],
+    data = ["copy_up_test.py", "//build:volume.py", "//build:overlay.py"],
+    env = {"PATH": TEST_PATH, "PYTHONPATH": "build"},
+    tags = ["local", "manual"],
+)
+
+# A small default test of two PVCs restored from one cached Pod operation.
+BUSYBOX_IMAGE = "registry.k8s.io/e2e-test-images/busybox:1.37.0-1"
+
+k8s_volume_operation(
+    name = "seed",
+    src = "seed.sh",
+    image = BUSYBOX_IMAGE,
+    images = "@e2e_images//:images.json",
+    layers = "@e2e_images//:layers",
+    volumes = {"data": ":empty_volume"},
+    mounts = {"data": "/data"},
+)
+
+k8s_volume_test(
+    name = "branches",
+    src = "branches.sh",
+    image = BUSYBOX_IMAGE,
+    snapshot = "@conformance_images",
+    volumes = {"left": ":seed", "right": ":seed"},
+    mounts = {"left": "/left", "right": "/right"},
+    size = "small",
+)

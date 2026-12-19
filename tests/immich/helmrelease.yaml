@@ -1,0 +1,189 @@
+# CI adaptation of the supplied Kubesearch release. See README.md for the differences.
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: immich
+  namespace: media
+spec:
+  interval: 1h
+  timeout: 2m
+  chartRef:
+    kind: OCIRepository
+    name: app-template
+  install:
+    disableOpenAPIValidation: true
+  values:
+    controllers:
+      server:
+        strategy: Recreate
+        annotations: &reload
+          secret.reloader.stakater.com/reload: immich-secret
+          configmap.reloader.stakater.com/reload: immich-configmap
+        pod:
+          labels:
+            uses.policy.home.arpa/immich-db: "true"
+            uses.policy.home.arpa/dragonfly: "true"
+            uses.policy.home.arpa/internet: "true"
+            uses.policy.home.arpa/envoy-internal: "true"
+            serves.policy.home.arpa/envoy-internal: "true"
+            serves.policy.home.arpa/monitoring: "true"
+            enforce.policy.home.arpa/egress: "true"
+            enforce.policy.home.arpa/ingress: "true"
+          enableServiceLinks: false
+          securityContext: &identity
+            runAsUser: 2000
+            runAsGroup: 2000
+            runAsNonRoot: true
+            fsGroup: 2000
+            fsGroupChangePolicy: OnRootMismatch
+        containers:
+          immich-server:
+            image:
+              repository: ghcr.io/immich-app/immich-server
+              tag: v3.4.2@sha256:fc880c1bf665b4aab1e74c15e56ab871225989cd546536e6b77e771869af06bd
+            env:
+              TZ: America/Toronto
+              IMMICH_CONFIG_FILE: /config/immich-config.yaml
+              IMMICH_MEDIA_LOCATION: &mediaLocation /library
+              IMMICH_MACHINE_LEARNING_URL: http://immich-machine-learning.media.svc.cluster.local:3003
+              IMMICH_IGNORE_MOUNT_CHECK_ERRORS: "true"
+              DISABLE_REVERSE_GEOCODING: "true"
+              REDIS_HOSTNAME: &redisHost dragonfly.dbms.svc.cluster.local
+              REDIS_DBINDEX: &redisDB "1"
+            envFrom: &secrets
+              - secretRef:
+                  name: immich-secret
+            securityContext:
+              allowPrivilegeEscalation: false
+              capabilities: {drop: ["ALL"]}
+            probes:
+              readiness:
+                enabled: true
+                custom: true
+                spec:
+                  httpGet: {path: /api/server/ping, port: 2283}
+                  periodSeconds: 2
+                  timeoutSeconds: 2
+      machine-learning:
+        strategy: Recreate
+        annotations: *reload
+        pod:
+          labels:
+            uses.policy.home.arpa/internet: "true"
+            enforce.policy.home.arpa/egress: "true"
+            enforce.policy.home.arpa/ingress: "true"
+          enableServiceLinks: false
+          securityContext: *identity
+          affinity:
+            podAntiAffinity:
+              preferredDuringSchedulingIgnoredDuringExecution:
+                - weight: 100
+                  podAffinityTerm:
+                    labelSelector:
+                      matchLabels:
+                        app.kubernetes.io/name: plex
+                    topologyKey: kubernetes.io/hostname
+                - weight: 50
+                  podAffinityTerm:
+                    labelSelector:
+                      matchLabels:
+                        app.kubernetes.io/name: fileflows
+                    topologyKey: kubernetes.io/hostname
+        containers:
+          immich-machine-learning:
+            image:
+              repository: ghcr.io/immich-app/immich-machine-learning
+              tag: v3.4.2
+            env:
+              TZ: America/Toronto
+              REDIS_HOSTNAME: *redisHost
+              REDIS_DBINDEX: *redisDB
+              MPLCONFIGDIR: /cache/matplotlib
+              MACHINE_LEARNING_CACHE_FOLDER: /cache
+              TRANSFORMERS_CACHE: /cache
+              IMMICH_MEDIA_LOCATION: *mediaLocation
+              HF_HUB_OFFLINE: "1"
+              OMP_NUM_THREADS: "1"
+              OPENBLAS_NUM_THREADS: "1"
+            securityContext:
+              allowPrivilegeEscalation: false
+              readOnlyRootFilesystem: true
+              capabilities: {drop: ["ALL"]}
+            envFrom: *secrets
+            probes:
+              liveness: &probes
+                enabled: true
+                custom: true
+                spec:
+                  httpGet:
+                    path: /ping
+                    port: &mlPort 3003
+                  initialDelaySeconds: 0
+                  periodSeconds: 10
+                  timeoutSeconds: 1
+                  failureThreshold: 3
+              readiness: *probes
+              startup:
+                enabled: true
+                custom: true
+                spec:
+                  httpGet: {path: /ping, port: *mlPort}
+                  periodSeconds: 10
+                  timeoutSeconds: 1
+                  failureThreshold: 60
+    service:
+      server:
+        controller: server
+        ports:
+          http: {port: 2283}
+          metrics-api: {port: 8081}
+          metrics-ms: {port: 8082}
+      machine-learning:
+        controller: machine-learning
+        ports:
+          http: {port: *mlPort}
+    persistence:
+      config:
+        type: secret
+        name: immich-secret
+        advancedMounts:
+          server:
+            immich-server:
+              - path: /config/immich-config.yaml
+                subPath: immich-config.yaml
+                readOnly: true
+      matplotlib:
+        type: emptyDir
+        advancedMounts:
+          server:
+            immich-server:
+              - path: /config/matplotlib
+      library:
+        existingClaim: library
+        globalMounts:
+          - path: *mediaLocation
+      machine-learning-cache:
+        type: persistentVolumeClaim
+        storageClass: k8s-ir-local
+        accessMode: ReadWriteOnce
+        size: 1Gi
+        advancedMounts:
+          machine-learning:
+            immich-machine-learning:
+              - path: /cache
+                subPath: cache
+              - path: /.cache
+                subPath: dotCache
+      tmp:
+        type: emptyDir
+        globalMounts:
+          - path: /tmp
+      tmpfs:
+        type: emptyDir
+        advancedMounts:
+          server:
+            immich-server:
+              - path: /usr/src/app/.reverse-geocoding-dump
+                subPath: geocoding
+              - path: /usr/src/app/.transformers_cache
+                subPath: transformers

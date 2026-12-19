@@ -1,0 +1,13 @@
+load("//build:k8s_ir.bzl", "k8s_ir_test")
+
+[k8s_ir_test(
+    name = src.removesuffix("_test.py"),
+    src = src,
+    data = ["//tests:client.py", "fixture.py"],
+    env = {"PYTHONPATH": "tests"},
+    snapshot = "@conformance_images",
+    tls = True,
+    size = "small",
+) for src in glob(["*_test.py"])]
+
+test_suite(name = "catalog", visibility = ["//tests:__pkg__"])

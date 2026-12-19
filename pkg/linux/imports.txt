@@ -1,0 +1,306 @@
+BIO_ctrl
+BIO_free
+BIO_new
+BIO_s_mem
+PEM_write_bio_X509
+SSL_CTX_check_private_key
+SSL_CTX_get0_certificate
+SSL_CTX_new
+SSL_CTX_use_PrivateKey_file
+SSL_CTX_use_certificate_file
+SSL_new
+TLS_server_method
+_exit
+atoi
+bufferevent_getfd
+bufferevent_openssl_socket_new
+chdir
+close
+dprintf
+dup2
+evbuffer_add
+evbuffer_free
+evbuffer_get_length
+evbuffer_new
+evbuffer_pullup
+event_add
+event_base_dispatch
+event_base_new
+event_new
+evhttp_add_header
+evhttp_bind_socket_with_handle
+evhttp_bound_socket_get_fd
+evhttp_connection_get_bufferevent
+evhttp_connection_set_closecb
+evhttp_find_header
+evhttp_new
+evhttp_request_get_command
+evhttp_request_get_connection
+evhttp_request_get_input_buffer
+evhttp_request_get_input_headers
+evhttp_request_get_output_headers
+evhttp_request_get_uri
+evhttp_send_error
+evhttp_send_reply
+evhttp_send_reply_chunk
+evhttp_send_reply_start
+evhttp_set_allowed_methods
+evhttp_set_bevcb
+evhttp_set_gencb
+evhttp_set_max_body_size
+evhttp_set_timeout
+execl
+fflush
+fork
+free
+getenv
+getsockname
+kill
+ntohs
+open
+prctl
+printf
+read
+setsockopt
+signal
+sqlite3_bind_int
+sqlite3_bind_text
+sqlite3_clear_bindings
+sqlite3_column_bytes
+sqlite3_column_int
+sqlite3_column_int64
+sqlite3_column_text
+sqlite3_create_function
+sqlite3_errmsg
+sqlite3_exec
+sqlite3_finalize
+sqlite3_open
+sqlite3_prepare_v2
+sqlite3_prepare_v3
+constant SQLITE_PREPARE_PERSISTENT
+sqlite3_get_autocommit
+sqlite3_reset
+sqlite3_result_int
+sqlite3_step
+sqlite3_value_int
+sqlite3_value_text
+strchr
+strcmp
+strlen
+strncmp
+strndup
+strsep
+strtol
+umask
+unsetenv
+waitpid
+constant EV_PERSIST
+constant EV_SIGNAL
+constant IPPROTO_TCP
+constant O_RDONLY
+constant PR_SET_PDEATHSIG
+constant SIGCHLD
+constant SIGPIPE
+constant SIGTERM
+constant TCP_NODELAY
+constant WNOHANG
+field sockaddr_in sin_port
+int_macro WEXITSTATUS
+int_macro WIFEXITED
+int_macro WTERMSIG
+unshare
+setns
+getuid
+getgid
+getpid
+write
+snprintf
+execv
+pipe2
+access
+htons
+htonl
+ntohl
+bpf_object__open_mem
+bpf_object__load
+bpf_object__find_program_by_name
+bpf_program__attach_cgroup
+bpf_object__find_map_fd_by_name
+bpf_map_update_elem
+bpf_map_delete_elem
+evconnlistener_new_bind
+evconnlistener_free
+bufferevent_socket_new
+bufferevent_socket_connect
+bufferevent_setcb
+bufferevent_set_timeouts
+bufferevent_free
+bufferevent_get_input
+bufferevent_get_output
+bufferevent_enable
+bufferevent_disable
+bufferevent_setwatermark
+evbuffer_add_buffer
+calloc
+constant CLONE_NEWUSER
+constant CLONE_NEWNET
+constant O_WRONLY
+constant O_CLOEXEC
+constant O_DIRECTORY
+constant R_OK
+constant AF_INET
+constant LEV_OPT_CLOSE_ON_FREE
+constant LEV_OPT_REUSEABLE
+constant LEV_OPT_CLOSE_ON_EXEC
+constant BEV_OPT_CLOSE_ON_FREE
+constant BEV_EVENT_CONNECTED
+constant EV_READ
+field sockaddr_in sin_family
+field sockaddr_in sin_addr
+openat
+constant SOCK_CLOEXEC
+constant SOCK_NONBLOCK
+constant SOCK_DGRAM
+socket
+bind
+memcmp
+evconnlistener_get_base
+constant BEV_EVENT_EOF
+constant SHUT_WR
+shutdown
+evdns_add_server_port_with_base
+evdns_server_request_add_reply
+constant EVDNS_ANSWER_SECTION
+evdns_server_request_get_requesting_addr
+evdns_server_request_set_flags
+evdns_server_request_respond
+field evdns_server_request nquestions
+field evdns_server_request questions
+field evdns_server_question name
+field evdns_server_question type
+field evdns_server_question class
+constant EVDNS_CLASS_INET
+constant EVDNS_FLAGS_AA
+constant DNS_ERR_NOTEXIST
+constant DNS_ERR_FORMAT
+constant DNS_ERR_SERVERFAILED
+memfd_create
+pread
+unlink
+inotify_init1
+inotify_add_watch
+sqlite3_result_text
+sqlite3_value_bytes
+EVP_DecodeBlock
+constant MFD_CLOEXEC
+constant IN_NONBLOCK
+constant IN_CLOEXEC
+constant IN_CLOSE_WRITE
+constant IN_MOVED_TO
+sysconf
+constant _SC_NPROCESSORS_ONLN
+constant _SC_PHYS_PAGES
+constant _SC_PAGESIZE
+sqlite3_randomness
+sqlite3_bind_int64
+sqlite3_context_db_handle
+sqlite3_result_error_toobig
+mkdirat
+getcwd
+mkdtemp
+nftw
+remove
+fchmod
+chmod
+renameat
+unlinkat
+sqlite3_result_error
+sqlite3_value_blob
+constant FTW_PHYS
+constant FTW_DEPTH
+constant FTW_MOUNT
+constant O_NOFOLLOW
+constant O_CREAT
+constant O_EXCL
+socketpair
+constant AF_UNIX
+constant SOCK_STREAM
+mount
+mkdir
+constant CLONE_NEWNS
+constant MS_BIND
+constant MS_PRIVATE
+constant MS_REC
+constant MS_NODEV
+constant MS_NOSUID
+SHA1
+EVP_EncodeBlock
+strcasecmp
+evhttp_uridecode
+fcntl
+ftruncate
+lseek
+constant SEEK_CUR
+constant MFD_ALLOW_SEALING
+constant F_ADD_SEALS
+constant F_SEAL_GROW
+constant F_SEAL_SHRINK
+constant F_SEAL_SEAL
+field timeval tv_sec
+field timeval tv_usec
+event_del
+TLS_client_method
+BIO_new_mem_buf
+PEM_read_bio_X509
+X509_free
+SSL_CTX_get_cert_store
+X509_STORE_add_cert
+SSL_CTX_set_verify
+SSL_set1_host
+SSL_ctrl
+SSL_free
+SSL_CTX_free
+constant SSL_VERIFY_PEER
+constant SSL_CTRL_SET_TLSEXT_HOSTNAME
+constant TLSEXT_NAMETYPE_host_name
+event_base_free
+event_base_loopbreak
+evhttp_connection_base_bufferevent_new
+evhttp_connection_set_timeout
+evhttp_connection_set_max_body_size
+evhttp_connection_free
+evhttp_request_new
+evhttp_request_get_response_code
+evhttp_request_get_output_buffer
+evhttp_make_request
+constant EVHTTP_REQ_POST
+constant BUFFEREVENT_SSL_CONNECTING
+json_object
+json_array
+json_array_get
+json_array_size
+json_stringn
+json_string_value
+json_integer
+json_real
+json_true
+json_false
+json_decref
+json_incref
+json_object_get
+json_object_set_new
+json_array_append_new
+json_dumps
+json_loadb
+constant JSON_DECODE_ANY
+constant JSON_COMPACT
+constant JSON_SORT_KEYS
+json_object_update
+evhttp_request_set_error_cb
+constant EVREQ_HTTP_TIMEOUT
+sqlite3_total_changes64
+evhttp_connection_base_new
+evhttp_connection_free_on_completion
+constant EVHTTP_REQ_GET
+evbuffer_drain
+evhttp_connection_get_base

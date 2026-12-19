@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>$title · k8s-ir</title>
+  <meta name="description" content="$description">
+  <link rel="icon" href="assets/logo.svg">
+  <link rel="preload" href="assets/inter.woff2" as="font" type="font/woff2" crossorigin>
+  <script>try {document.documentElement.dataset.theme = localStorage.getItem('theme') || 'light'} catch {}</script>
+  <link rel="stylesheet" href="assets/style.css">
+  <script defer src="assets/search.js"></script>
+  <script defer src="assets/site.js"></script>
+</head>
+<body>
+  <a class="skip" href="#content">Skip to content</a>
+  <header>
+    <div class="bar">
+      <button id="open-nav" aria-label="Open navigation" aria-controls="navigation" aria-expanded="false"><svg class="icon"><use href="assets/icons.svg#menu"/></svg></button>
+      <a class="brand" href="index.html"><img src="assets/logo.svg" alt="" width="34" height="36">k8s-ir</a>
+      <nav class="tabs" aria-label="Main">$top</nav>
+      <button id="find" aria-label="Search documentation"><svg class="icon"><use href="assets/icons.svg#search"/></svg><span>Search docs</span><kbd>⌘ K</kbd></button>
+      <button id="theme" aria-label="Toggle dark mode"><svg class="icon"><use href="assets/icons.svg#moon"/></svg></button>
+    </div>
+  </header>
+  <div class="layout">
+    <div class="shade" hidden></div>
+    <nav id="navigation" aria-label="Documentation">$menu</nav>
+    <main id="content">
+      <article>$content</article>
+      <nav class="pager" aria-label="Adjacent pages">$pager</nav>
+    </main>
+    <aside>
+      <div class="outline">
+        <h2><svg class="icon"><use href="assets/icons.svg#list"/></svg>On this page</h2>
+        <nav aria-label="Page contents">$outline</nav>
+        <a class="source" href="$markdown"><svg class="icon"><use href="assets/icons.svg#file"/></svg>View as Markdown<svg class="icon"><use href="assets/icons.svg#external"/></svg></a>
+      </div>
+    </aside>
+  </div>
+  <dialog aria-label="Search documentation">
+    <div class="input"><svg class="icon"><use href="assets/icons.svg#search"/></svg>
+      <input type="search" aria-label="Search pages and commands" placeholder="Search pages and commands…" autocomplete="off" autofocus>
+      <button aria-label="Close search"><kbd>Esc</kbd></button>
+    </div>
+    <div id="results"></div>
+  </dialog>
+  <div class="status" role="status"></div>
+</body>
+</html>

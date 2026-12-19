@@ -1,0 +1,30 @@
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
+load("@tools//:paths.bzl", "CLANG", "SQLITE", "SQLITE_DEV", "TEST_PATH")
+load("//build:ir.bzl", "ir_program")
+
+genrule(
+    name = "fixture",
+    srcs = ["check.c"],
+    outs = ["fixture.bc"],
+    cmd = CLANG + "/bin/clang -O1 -I" + SQLITE_DEV + "/include -emit-llvm -c $< -o $@",
+    tags = ["no-remote"],
+)
+
+ir_program(name = "checked", modules = [":fixture", "//:sqlite_runtime", "//pkg/linux:wrappers"])
+
+genrule(
+    name = "executable",
+    srcs = [":checked"],
+    outs = ["check"],
+    cmd = CLANG + "/bin/clang -Wno-unused-command-line-argument $< -L" + SQLITE + "/lib -Wl,-rpath," + SQLITE + "/lib -lsqlite3 -o $@",
+    executable = True,
+    tags = ["no-remote"],
+)
+
+sh_test(
+    name = "sqlite",
+    srcs = [":executable"],
+    size = "small",
+    env = {"PATH": TEST_PATH},
+    tags = ["local"],
+)

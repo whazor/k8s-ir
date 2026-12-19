@@ -1,0 +1,3 @@
+load("//build:ir.bzl", "ir_object")
+
+ir_object(name = "object", src = "main.ll")

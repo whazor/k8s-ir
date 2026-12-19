@@ -1,0 +1,29 @@
+load("@docs_tools//:tools.bzl", "PYTHON")
+load("@tools//:paths.bzl", "TEST_PATH")
+load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
+load(":site.bzl", "docs_site")
+
+docs_site(
+    name = "docs",
+    builder = "generate.py",
+    srcs = glob(["pages/*.md"]) + ["template.html"],
+    assets = glob(["assets/*"]) + ["@docs_tools//:inter.woff2", "@docs_tools//:inter-license.txt"],
+)
+
+sh_binary(
+    name = "serve",
+    srcs = ["run.sh"],
+    args = [PYTHON, "-m", "http.server", "--bind", "127.0.0.1", "--directory", "$(location :docs)"],
+    data = [":docs"],
+)
+
+sh_test(
+    name = "links",
+    srcs = ["run.sh"],
+    args = [PYTHON, "$(location check.py)", "$(location :docs)"],
+    data = [":docs", "check.py"],
+    env = {"PATH": TEST_PATH},
+    tags = ["no-remote-exec"],
+    size = "small",
+)

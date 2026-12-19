@@ -1,0 +1,60 @@
+Getting started | terminal
+
+# Quickstart
+
+Start a local cluster, inspect its node, and run a test against a separate, disposable server.
+
+## Prerequisites
+
+Use Linux on amd64 with Bazel 9.3.2 and Nix. Configure `<nixpkgs>` for the build. Containers need unprivileged user namespaces and mount support. The local development script uses `direnv`, `bgjob` and `localhttp`. You can run Bazel tests without those three tools.
+
+```bash
+bazel --version
+nix-instantiate --find-file nixpkgs
+```
+
+## Start a cluster
+
+Review the repository’s `.envrc`, then allow it once from the repository root. It selects a project kubeconfig and puts the pinned kubectl on your PATH.
+
+```bash
+direnv allow
+```
+
+After your shell loads the environment, start the background job.
+
+```bash
+./dev/start
+```
+
+The first launch builds the server and prepares the sample Nix image. The script writes the loopback address to `.direnv/kubeconfig`.
+
+> Use a trusted machine. The development server accepts anonymous requests from anyone who can reach its port.
+
+## Inspect the node
+
+```bash
+kubectl config current-context
+kubectl get --raw=/readyz
+kubectl get nodes
+kubectl get pods -A
+```
+
+The readiness endpoint returns `ok`. The cluster has one node named `local`. See [Running Pods](pods.html) for a complete manifest.
+
+## Run an isolated test
+
+```bash
+bazel test //:runtime --test_output=all
+```
+
+This test prepares a Nix bundle, watches a Pod run to completion and verifies its output. It starts its own server and leaves your development cluster alone.
+
+## Stop the server
+
+```bash
+bgjob logs k8s-ir
+bgjob stop k8s-ir
+```
+
+Run `./dev/start` again for an empty cluster. To keep objects between process launches, see [Persistent state](configuration.html#persistent-state).
