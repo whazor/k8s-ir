@@ -31,6 +31,36 @@ CREATE TEMP TRIGGER probe_done AFTER UPDATE OF successes,failures ON probes WHEN
  WHERE cid=new.cid AND exit_code IS NULL AND running AND
   ((passed=0 AND new.successes>=new.success_threshold) OR (passed=1 AND new.failures>=new.failure_threshold));
 END;
+-- Report the first failure even when the Pod has never been Ready. Keep one
+-- Event per Pod UID and container across retries, recoveries and restarts.
+CREATE TEMP TRIGGER readiness_warning AFTER UPDATE OF failures ON probes
+ WHEN NOT new.live AND new.failures>0 BEGIN
+ UPDATE revision SET rv=rv+1;
+ INSERT INTO objects
+ SELECT 'events',p.ns,t.uid||'.readiness.'||t.idx,json_object(
+   'apiVersion','v1','kind','Event','metadata',json_object(
+     'namespace',p.ns,'name',t.uid||'.readiness.'||t.idx,'uid',uuid_v4(),
+     'resourceVersion',cast(rv AS TEXT),'creationTimestamp',strftime('%FT%TZ','now')),
+   'involvedObject',json_object('apiVersion','v1','kind','Pod','namespace',p.ns,
+     'name',p.name,'uid',t.uid,'fieldPath','spec.containers{'||t.container_name||'}'),
+   'type','Warning','reason','Unhealthy','action','ReadinessProbe',
+   'source',json_object('component','kubelet','host','local'),
+   'reportingComponent','kubelet','reportingInstance','local',
+   'firstTimestamp',strftime('%FT%TZ','now'),'lastTimestamp',strftime('%FT%TZ','now'),
+   'eventTime',strftime('%FT%H:%M:%f000Z','now'),'count',1,
+   'message','Readiness probe failed for container '||t.container_name||': '||
+     CASE WHEN new.command IS NOT NULL THEN 'exec'
+          WHEN typeof(new.port)='text' THEN 'unknown port '||new.port
+          WHEN new.tcp THEN 'TCP '||new.address||':'||new.port
+          ELSE iif(new.tls,'HTTPS','HTTP')||' GET '||new.address||':'||new.port||
+            substr(new.path,1,instr(new.path||'?','?')-1) END)
+ FROM tasks t JOIN objects p ON p.resource='pods' AND p.doc->>'$.metadata.uid'=t.uid,revision
+ WHERE t.cid=new.cid AND t.running AND t.exit_code IS NULL
+ ON CONFLICT(resource,ns,name) DO UPDATE SET doc=json_set(objects.doc,
+   '$.metadata.resourceVersion',excluded.doc->>'$.metadata.resourceVersion',
+   '$.lastTimestamp',excluded.doc->>'$.lastTimestamp',
+   '$.count',min(2147483647,(objects.doc->>'$.count')+1));
+END;
 CREATE TEMP TABLE stop_deadlines(cid PRIMARY KEY,due);
 CREATE TEMP TRIGGER cancel_force AFTER UPDATE OF exit_code ON tasks WHEN new.exit_code IS NOT NULL BEGIN
  DELETE FROM stop_deadlines WHERE cid=new.cid;

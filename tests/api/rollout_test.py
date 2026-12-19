@@ -60,9 +60,46 @@ watch.close()
 assert "condition met" in cli("wait", "--for=condition=Ready", "pod", "--all", "--timeout=5s")
 assert "condition met" in cli("wait", "--for=condition=Available", "deploy/sample", "--timeout=5s")
 assert "NODE" in cli("get", "pods", "-o", "wide")
+
+
+def ready(pod):
+    api(pods + "/" + pod["metadata"]["name"] + "/status", "PATCH", {"status": {
+        "phase": "Running", "conditions": [{"type": "Ready", "status": "True"}],
+    }})
+
+
+def check_surge(previous):
+    current = api(pods)["items"]
+    assert len(current) == 2 and previous in current, current
+    replacement, = [item for item in current if item != previous]
+    status = api(deployments + "/sample")["status"]
+    assert status["replicas"] == 2 and status["updatedReplicas"] == 1, status
+    assert status["availableReplicas"] == 1 and status["unavailableReplicas"] == 0, status
+    return replacement
+
+
+original = api(path)
 cli("rollout", "restart", "deploy/sample")
+replacement = check_surge(original)
+ready(replacement)
 replacement, = api(pods)["items"]
-assert replacement["metadata"]["uid"] != pod["metadata"]["uid"]
+assert replacement["metadata"]["uid"] != original["metadata"]["uid"]
+assert api(deployments + "/sample")["status"]["availableReplicas"] == 1
+
+# A second bad update must not discard the serving Pod. Revert without
+# creating another Pod or colliding with the retained ReplicaSet's name.
+for version in ("bad", "worse"):
+    api(deployments + "/sample", "PATCH", {"spec": {"template": {"metadata": {"labels": {"v": version}}}}})
+    check_surge(replacement)
+api(deployments + "/sample", "PATCH", {"spec": {"template": {"metadata": {"labels": {"v": None}}}}})
+assert api(pods)["items"] == [replacement]
+assert api(deployments + "/sample")["status"]["updatedReplicas"] == 1
+
+# Recreate opts out of overlap.
+api(deployments + "/sample", "PATCH", {"spec": {"strategy": {"type": "Recreate"},
+    "template": {"metadata": {"labels": {"v": "recreate"}}}}})
+fresh, = api(pods)["items"]
+assert fresh["metadata"]["uid"] != replacement["metadata"]["uid"]
 assert api(deployments + "/sample")["status"]["availableReplicas"] == 0
 
 api(deployments + "/sample", "PATCH", {"spec": {"replicas": 2}})
@@ -76,3 +113,29 @@ assert next(c for c in status["conditions"] if c["type"] == "Available")["status
 api(deployments + "/sample", "PATCH", {"spec": {"replicas": 0}})
 assert not api(pods)["items"]
 assert "condition met" in cli("wait", "--for=condition=Available", "deploy/sample", "--timeout=5s")
+
+# Two replicas roll one at a time under the default percentage budgets.
+sample = deployments + "/sample"
+api(sample, "PATCH", {"spec": {"strategy": None, "replicas": 2}})
+for item in api(pods)["items"]:
+    ready(item)
+api(sample, "PATCH", {"spec": {"template": {"metadata": {"labels": {"v": "next"}}}}})
+for count in (1, 2):
+    status = api(sample)["status"]
+    assert status["replicas"] == 3 and status["updatedReplicas"] == count, status
+    assert status["availableReplicas"] == 2, status
+    pending, = [p for p in api(pods)["items"] if p["status"]["phase"] == "Pending"]
+    assert pending["metadata"]["labels"]["v"] == "next"
+    ready(pending)
+status = api(sample)["status"]
+assert status["replicas"] == status["updatedReplicas"] == status["readyReplicas"] == 2, status
+
+# With zero surge, release a slot before scheduling a replacement.
+api(sample, "PATCH", {"spec": {"strategy": {"type": "RollingUpdate",
+    "rollingUpdate": {"maxSurge": 0, "maxUnavailable": 1}},
+    "template": {"metadata": {"labels": {"v": "last"}}}}})
+status = api(sample)["status"]
+assert status["replicas"] == 2 and status["updatedReplicas"] == status["readyReplicas"] == 1, status
+api(sample, "DELETE")
+assert not api(pods)["items"]
+assert not api("/apis/apps/v1/namespaces/default/replicasets")["items"]

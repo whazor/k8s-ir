@@ -193,7 +193,7 @@ def wait_for_revision(procs, rev, previous, broken):
             observed["deployment"] = status
             if (status.get("observedGeneration") != deployment["metadata"]["generation"]
                     or status.get("updatedReplicas") != 1
-                    or status.get("unavailableReplicas") != 1):
+                    or status.get("replicas") != 2 or status.get("availableReplicas") != 1):
                 continue
         elif ready.get("status") != "True" or hr["status"].get("observedGeneration") != gen:
             continue
@@ -207,15 +207,9 @@ def http_check(address, stage):
     enter_network(os.environ["K8S_IR_PID"])
     path = "/check/" + stage
     conn = HTTPConnection(address, 80, timeout=3)
-    try:
-        conn.request("GET", path)
-        response = conn.getresponse()
-    except (ConnectionError, TimeoutError):
-        if stage == "break":
-            print("No HTTP backend while echo is unready", flush=True)
-            return
-        raise
-    assert stage != "break" and response.status == 200
+    conn.request("GET", path)
+    response = conn.getresponse()
+    assert response.status == 200
     echo = json.load(response)
     assert echo["path"] == path and echo["method"] == "GET", echo
     print("HTTP", response.status, echo["path"], echo["os"]["hostname"], flush=True)
@@ -244,12 +238,25 @@ def exercise(tmp, host, procs):
                 "reconcile.fluxcd.io/requestedAt=" + stage, "--overwrite")
         generation = wait_for_revision(procs, rev, generation, broken)
         pods = api("/api/v1/namespaces/default/pods")["items"]
-        assert len(pods) == 1, pods
-        pod = pods[0]
+        if stage == "install":
+            original = pods[0]["metadata"]["uid"]
+        if broken:
+            serving, = [p for p in pods if p["metadata"]["uid"] == original]
+            assert any(c["type"] == "Ready" and c["status"] == "True"
+                       for c in serving["status"]["conditions"]), serving
+            pods = [p for p in pods if p["metadata"]["uid"] != original]
+        pod, = pods
         ready = next(c["status"] for c in pod["status"]["conditions"] if c["type"] == "Ready")
         assert ready == ("False" if broken else "True"), pod
         probe = pod["spec"]["containers"][0]["readinessProbe"]["httpGet"]
         assert probe["port"] == ("missing" if broken else "http") and probe["path"] == "/readyz", probe
+        if broken:
+            events = api("/api/v1/namespaces/default/events")["items"]
+            assert any(e.get("reason") == "Unhealthy"
+                       and e.get("involvedObject", {}).get("uid") == pod["metadata"]["uid"]
+                       and "unknown port missing" in e.get("message", "") for e in events), events
+        else:
+            assert pod["metadata"]["uid"] == original
         service = api("/api/v1/namespaces/default/services/echo")["spec"]
         run_args = [sys.executable, "-B", __file__, service["clusterIP"], stage]
         subprocess.run(run_args, check=True, timeout=6)

@@ -22,8 +22,8 @@ The chart's own Deployment, Service, image and readiness probe run on k8s-ir.
 | Git change | Expected result |
 | --- | --- |
 | Install echo | Both Kustomizations apply the commit, Helm reports Ready, the Pod is ready and the Service echoes the HTTP request. |
-| Point the readiness probe at a missing named port | The Deployment times out, the new HelmRelease generation fails, the Pod stays unready and the Service has no working backend. |
-| Remove the override | Flux applies the repair commit, Helm upgrades the release and the Service answers again. |
+| Point the readiness probe at a missing named port | Helm reports a failed upgrade. The replacement Pod stays unready and gets an Unhealthy Event. The previous Pod still serves HTTP. |
+| Remove the override | Flux applies the repair commit, Helm upgrades the release and the original Pod continues serving the Service. |
 
 The failure case costs a deliberate ten-second Helm timeout. The test
 checks the Git revision and HelmRelease generation to exclude stale success.

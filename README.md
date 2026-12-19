@@ -459,10 +459,14 @@ tracks omitted fields per manager in memory. It lacks managedFields,
 ownership conflicts, schema-aware list merging and complete finalization. Supported watches share 512 changes and 256 stream slots.
 Selectors support one simple label requirement and metadata.name.
 
-Deployment changes replace the owned ReplicaSet. The single-node controllers
-support up to 64 replicas per parent and single-completion Jobs. Scheduling
-assigns Pods to local. There is no rolling-update strategy, multi-node
-control plane, CNI plugin interface, persistent volume manager or kubelet protocol.
+Deployments retain one previous ReplicaSet during a rolling update. Ready
+replacements advance the rollout within the surge and unavailability budgets.
+Reverting to the retained template reuses its Pods. `Recreate` replaces
+the ReplicaSet immediately. Completed rollouts keep no revision history.
+The single-node controllers support up to 64 replicas per parent and
+single-completion Jobs. Scheduling assigns Pods to local. There is no
+multi-node control plane, CNI plugin interface, persistent volume manager or
+kubelet protocol.
 The Node and kubernetes Service are bootstrapped records.
 
 `images/hello.nix` uses nix-snapshotter's nix2container. The preparer checks
@@ -474,6 +478,8 @@ one UID and GID per container, with limited security context support.
 Memory-backed emptyDir mounts are private to each container. Registry pulls
 at runtime, live snapshotter RPC, CRI and the complete containerd lifecycle
 remain unimplemented. Catalog Pods support readiness and liveness probes.
+Readiness failures emit `Unhealthy` Warning Events. Repeated failures
+increment the same Event's count for each Pod UID and container.
 Check the Ready condition separately from the Running phase.
 
 Bazel pins kubectl, e2e.test and the comparison binary by SHA-256. Compiler,

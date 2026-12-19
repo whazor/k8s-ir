@@ -28,10 +28,13 @@ CREATE TEMP VIEW actual AS
  ON o.ns=a.ns AND o.doc->>'$.metadata.uid'=a.child;
 CREATE TEMP VIEW obsolete AS
  SELECT a.* FROM actual a LEFT JOIN parents p ON p.uid=a.parent
- WHERE p.uid IS NULL OR a.doc IS NULL OR (a.slot>=p.desired AND p.resource<>'jobs')
+ WHERE p.uid IS NULL OR a.doc IS NULL OR CASE
+   WHEN p.resource='deployments' AND a.slot=1 THEN
+     p.doc->>'$.spec.strategy.type' IS 'Recreate' OR p.doc->>'$.spec.replicas' IS 0
+   ELSE (a.slot>=p.desired AND p.resource<>'jobs')
    OR (p.resource='jobs' AND p.doc->>'$.spec.suspend' AND a.doc->>'$.status.phase' NOT IN ('Succeeded','Failed'))
    OR (p.resource='daemonsets' AND a.doc->>'$.status.phase' IN ('Failed','Succeeded'))
-   OR (a.template IS NOT p.template AND NOT (p.resource='daemonsets' AND p.doc->>'$.spec.updateStrategy.type' IS 'OnDelete'));
+   OR (a.template IS NOT p.template AND NOT (p.resource='daemonsets' AND p.doc->>'$.spec.updateStrategy.type' IS 'OnDelete')) END;
 -- Prior failed Pods remain API objects until their owning Job is deleted.
 CREATE TABLE IF NOT EXISTS job_history(parent,slot,child PRIMARY KEY);
 CREATE INDEX IF NOT EXISTS attempts ON job_history(parent,slot);
@@ -223,21 +226,100 @@ CREATE TEMP TRIGGER forget_ownership AFTER DELETE ON objects WHEN old.resource='
  DELETE FROM owned WHERE ns=old.name;
 END;
 
+-- Deployment slot 0 tracks the requested template. Slot 1 keeps the previous
+-- serving ReplicaSet while the new Pods start. A revert promotes that exact
+-- ReplicaSet (and its live Pods), leaving the rejected revision for pruning.
+CREATE TEMP TRIGGER deployment_revision BEFORE UPDATE OF doc ON objects
+ WHEN new.resource='deployments' AND old.doc->'$.spec.template' IS NOT new.doc->'$.spec.template'
+ AND new.doc->>'$.spec.strategy.type' IS NOT 'Recreate'
+ AND coalesce(new.doc->>'$.spec.replicas',1)>0 BEGIN
+ UPDATE owned SET slot=2 WHERE parent=new.doc->>'$.metadata.uid' AND slot=0
+   AND EXISTS(SELECT 1 FROM owned WHERE parent=new.doc->>'$.metadata.uid'
+              AND slot=1 AND template=new.doc->'$.spec.template');
+ UPDATE owned SET slot=0 WHERE parent=new.doc->>'$.metadata.uid' AND slot=1
+   AND template=new.doc->'$.spec.template';
+ UPDATE owned SET slot=1 WHERE parent=new.doc->>'$.metadata.uid' AND slot=0
+   AND template IS NOT new.doc->'$.spec.template'
+   AND NOT EXISTS(SELECT 1 FROM owned WHERE parent=new.doc->>'$.metadata.uid' AND slot=1)
+   AND child IN (SELECT doc->>'$.metadata.uid' FROM objects WHERE resource='replicasets'
+                 AND ns=new.ns AND doc->>'$.status.readyReplicas'>0);
+END;
+
+-- Resolve the integer or percentage budgets against desired replicas.
+-- Surge rounds up, unavailability rounds down. Do not grow the old set.
+CREATE TEMP VIEW deployment_plan AS
+ WITH sets AS (
+  SELECT p.ns,p.uid,cur.child AS current_rs,prior.child AS old_rs,
+   coalesce(p.doc->>'$.spec.replicas',1) AS desired,
+   p.doc->>'$.metadata.annotations."deployment.kubernetes.io/revision"' AS revision_no,
+   coalesce(p.doc->>'$.spec.strategy.rollingUpdate.maxSurge','25%') AS surge,
+   coalesce(p.doc->>'$.spec.strategy.rollingUpdate.maxUnavailable','25%') AS unavailable,
+   coalesce(prior.doc->>'$.spec.replicas',0) AS previous,
+   (SELECT count(*) FROM actual a WHERE a.parent=cur.child AND a.doc->>'$.status.phase'='Running'
+    AND EXISTS(SELECT 1 FROM json_each(a.doc,'$.status.conditions')
+        WHERE value->>'$.type'='Ready' AND value->>'$.status'='True')) AS ready
+  FROM parents p JOIN owned cur ON cur.parent=p.uid AND cur.slot=0
+  LEFT JOIN actual prior ON prior.parent=p.uid AND prior.slot=1
+  WHERE p.resource='deployments'
+ ), limits AS (
+  SELECT *,max(0,CASE WHEN substr(surge,-1)='%' THEN (desired*cast(surge AS INT)+99)/100
+                  ELSE cast(surge AS INT) END) AS extra,
+   max(0,CASE WHEN substr(unavailable,-1)='%' THEN desired*cast(unavailable AS INT)/100
+         ELSE cast(unavailable AS INT) END) AS budget
+  FROM sets
+ ), remaining AS (
+  SELECT *,min(previous,max(0,desired-ready-max(budget,extra=0))) AS keep FROM limits
+ )
+ SELECT ns,uid,current_rs,old_rs,revision_no,keep,min(desired,desired+extra-keep) AS target
+ FROM remaining;
+
+-- The native reconciliation pass fills slots after a spec change. Readiness
+-- callbacks also advance the rollout, without depending on an API request.
+CREATE TEMP VIEW deployment_steps AS SELECT *,0 AS advance FROM deployment_plan WHERE false;
+CREATE TEMP TRIGGER deployment_step INSTEAD OF INSERT ON deployment_steps BEGIN
+ UPDATE objects SET doc=json_set(doc,'$.spec.replicas',new.target,
+   '$.metadata.annotations."deployment.kubernetes.io/revision"',new.revision_no,
+   '$.metadata.resourceVersion',cast((SELECT rv FROM revision) AS TEXT))
+ WHERE resource='replicasets' AND ns=new.ns AND doc->>'$.metadata.uid'=new.current_rs
+ AND (doc->>'$.spec.replicas' IS NOT new.target OR
+      doc->>'$.metadata.annotations."deployment.kubernetes.io/revision"' IS NOT new.revision_no);
+ UPDATE objects SET doc=json_set(doc,'$.spec.replicas',new.keep,
+   '$.metadata.resourceVersion',cast((SELECT rv FROM revision) AS TEXT))
+ WHERE resource='replicasets' AND ns=new.ns AND doc->>'$.metadata.uid'=new.old_rs
+ AND new.keep>0 AND doc->>'$.spec.replicas'<>new.keep;
+ DELETE FROM objects WHERE resource='pods' AND ns=new.ns AND doc->>'$.metadata.uid' IN
+   (SELECT child FROM owned WHERE parent=new.old_rs AND slot>=new.keep);
+ DELETE FROM owned WHERE parent=new.old_rs AND slot>=new.keep;
+ DELETE FROM objects WHERE new.keep=0 AND resource='replicasets' AND ns=new.ns
+   AND doc->>'$.metadata.uid'=new.old_rs;
+ DELETE FROM owned WHERE new.keep=0 AND child=new.old_rs;
+ INSERT INTO owned
+ WITH RECURSIVE slots(i) AS (
+   SELECT 0 WHERE new.advance AND new.target>0 UNION ALL
+   SELECT i+1 FROM slots WHERE i+1<new.target
+ )
+ SELECT new.ns,new.current_rs,i,uuid_v4(),p.template FROM slots JOIN parents p ON p.uid=new.current_rs
+ WHERE NOT EXISTS(SELECT 1 FROM owned WHERE parent=new.current_rs AND slot=i);
+ INSERT INTO objects SELECT d.resource,d.ns,d.name,d.doc FROM pod_documents d
+ WHERE new.advance AND d.parent=new.current_rs
+ AND NOT EXISTS(SELECT 1 FROM objects o WHERE o.resource='pods' AND o.ns=d.ns AND o.name=d.name);
+END;
+
 -- Resolve both direct and Deployment ownership from server-created edges.
 CREATE TEMP VIEW managed_replicas AS
  WITH children AS (
-  SELECT a.parent,a.child,a.doc FROM actual a WHERE a.resource='pods'
+  SELECT a.parent,a.child,a.doc,a.template FROM actual a WHERE a.resource='pods'
  )
  SELECT * FROM children UNION ALL
- SELECT o.parent,c.child,c.doc FROM owned o JOIN children c ON c.parent=o.child;
+ SELECT o.parent,c.child,c.doc,o.template FROM owned o JOIN children c ON c.parent=o.child;
 CREATE TEMP VIEW replica_progress AS
  WITH totals AS (
   SELECT p.resource,p.ns,p.name,p.uid,
-   -- Deployments own one ReplicaSet, but availability counts its Pods.
+   -- Only the requested revision contributes to updatedReplicas.
    CASE WHEN p.resource='deployments' THEN coalesce(p.doc->>'$.spec.replicas',1) ELSE p.desired END AS desired,
    coalesce(p.doc->>'$.metadata.generation',1) AS generation,
    count(c.child) AS replicas,p.doc->'$.status' AS previous,
-   count(*) FILTER (WHERE c.child IN (SELECT child FROM owned WHERE parent=p.uid AND template=p.template)) AS updated,
+   count(*) FILTER (WHERE c.template=p.template) AS updated,
    count(*) FILTER (WHERE c.doc->>'$.status.phase'='Running'
     AND EXISTS(SELECT 1 FROM json_each(c.doc,'$.status.conditions') cond
        WHERE cond.value->>'$.type'='Ready' AND cond.value->>'$.status'='True')) AS ready
@@ -251,7 +333,7 @@ CREATE TEMP VIEW replica_progress AS
     '$.numberReady',ready,'$.numberAvailable',ready,'$.numberUnavailable',max(desired-ready,0))
  ELSE json_patch(json_object('observedGeneration',generation,
     'replicas',replicas,'readyReplicas',ready,'availableReplicas',ready),
-   CASE WHEN resource='deployments' THEN json_object('updatedReplicas',replicas,
+   CASE WHEN resource='deployments' THEN json_object('updatedReplicas',updated,
       'unavailableReplicas',max(desired-ready,0),
       'conditions',json_array(json_object('type','Available','status',iif(ready>=desired,'True','False'),
         'reason',iif(ready>=desired,'MinimumReplicasAvailable','MinimumReplicasUnavailable'))))
@@ -262,6 +344,10 @@ CREATE TEMP TRIGGER replica_change AFTER UPDATE OF doc ON objects WHEN new.resou
  AND old.doc->'$.status' IS NOT NULL
  AND new.doc->'$.status' IS NOT old.doc->'$.status'
  AND EXISTS(SELECT 1 FROM owned WHERE child=new.doc->>'$.metadata.uid') BEGIN
+ INSERT INTO deployment_steps SELECT plan.*,1 FROM deployment_plan plan
+ WHERE plan.old_rs IS NOT NULL AND plan.current_rs=(SELECT parent FROM owned WHERE child=new.doc->>'$.metadata.uid')
+ AND new.doc->>'$.status.phase'='Running' AND EXISTS(
+   SELECT 1 FROM json_each(new.doc,'$.status.conditions') WHERE value->>'$.type'='Ready' AND value->>'$.status'='True');
  UPDATE objects SET doc=json_set(objects.doc,'$.status',json(p.status),
     '$.metadata.resourceVersion',cast(rv AS TEXT))
  FROM replica_progress p CROSS JOIN revision
