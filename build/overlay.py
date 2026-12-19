@@ -10,6 +10,7 @@ import time
 libc = ctypes.CDLL(None, use_errno=True)
 MS_PRIVATE = 1 << 18
 MS_REC = 1 << 14
+MS_BIND = 1 << 12
 MS_NOSUID = 2
 MS_NODEV = 4
 
@@ -51,6 +52,12 @@ def unmount(root):
     check(libc.umount(os.fsencode(root)))
 
 
+def bind(stack, source, root):
+    """Expose just one claim at the runtime's usual volume path."""
+    check(libc.mount(os.fsencode(source), os.fsencode(root), None, MS_BIND, None))
+    stack.callback(unmount, root)
+
+
 def sparse_layer(source, dest):
     """Mirror metadata, including whiteouts, without copying seeded bytes."""
     def placeholder(src, dst):
@@ -81,7 +88,7 @@ def sparse_layer(source, dest):
 
 
 def mount_cow(stack, helper, backing, root):
-    """Keep the per-claim IR helper outside the Pod's namespaces."""
+    """Serve all claims from one IR process outside the Pod namespaces."""
     if not os.access("/dev/fuse", os.R_OK | os.W_OK):
         raise RuntimeError("block_cow requires access to /dev/fuse")
     proc = subprocess.Popen([helper, "-f", "-s", "-o", "default_permissions", root],

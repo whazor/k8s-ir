@@ -1,14 +1,15 @@
-; A single-threaded libfuse loop per PVC serializes page promotion and
-; truncate. The backing OverlayFS contains sparse stand-ins for seeded files.
+; A single-threaded libfuse loop per test serializes page promotion and
+; truncate. Each PVC has a separate backing overlay of sparse stand-ins.
 ; Its namespace owns renames, unlinks, permissions and open-file lifetimes.
 ; A private xattr follows each stand-in through rename and copy-up. Clients
 ; cannot set xattrs, create symlinks or introduce other file types.
 @dot = private constant [2 x i8] c".\00"
+@slash = private constant [2 x i8] c"/\00"
 @base = private constant [17 x i8] c"user.k8s-ir.base\00"
 @files = internal global ptr null
 @backing = private constant [19 x i8] c"K8S_IR_COW_BACKING\00"
 
-; One entry per opened seed in this mount: original path, visible prefix,
+; One entry per opened seed per claim: scoped path, visible prefix,
 ; one byte per 4 KiB page. Entries live until the mount process exits.
 %file = type { ptr, i64, ptr }
 ; Per open: shadow fd, immutable source fd (-1 for new files), shared state.
@@ -71,10 +72,11 @@ setup:
 }
 
 declare void @llvm.memset.p0.i64(ptr, i8, i64, i1 immarg)
+declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1 immarg)
 declare i64 @llvm.umin.i64(i64, i64)
 
 ; libfuse changes to / even in foreground mode. Fail closed before any
-; pathname requests if we cannot enter this claim's private mount.
+; pathname requests if we cannot enter the private backing directory.
 define internal ptr @init(ptr %conn, ptr %config) {
   %path = call ptr @c_getenv(ptr @backing)
   %missing = icmp eq ptr %path, null
@@ -288,8 +290,13 @@ entry:
   %bad = icmp slt i32 %fd, 0
   br i1 %bad, label %fail, label %attr
 attr:
-  %key = alloca [4097 x i8]
-  %n = call i64 @c_fgetxattr(i32 %fd, ptr @base, ptr %key, i64 4096)
+  ; Siblings can share the same absolute seed path. Prefix the lookup key
+  ; with the top-level claim name, which survives all in-claim renames.
+  %prefix = call i64 @c_strcspn(ptr %name, ptr @slash)
+  %capacity = add i64 %prefix, 4097
+  %key = alloca i8, i64 %capacity
+  %source = getelementptr i8, ptr %key, i64 %prefix
+  %n = call i64 @c_fgetxattr(i32 %fd, ptr @base, ptr %source, i64 4096)
   %missing = icmp slt i64 %n, 0
   br i1 %missing, label %noattr, label %parent
 noattr:
@@ -299,9 +306,10 @@ noattr:
   %fresh = icmp eq i32 %errno, %negative
   br i1 %fresh, label %make, label %close
 parent:
-  %end = getelementptr i8, ptr %key, i64 %n
+  call void @llvm.memcpy.p0.p0.i64(ptr %key, ptr %name, i64 %prefix, i1 false)
+  %end = getelementptr i8, ptr %source, i64 %n
   store i8 0, ptr %end
-  %basefd = call i32 @c_open(ptr %key, i32 0, i32 0)
+  %basefd = call i32 @c_open(ptr %source, i32 0, i32 0)
   %absent = icmp slt i32 %basefd, 0
   br i1 %absent, label %close, label %state
 state:

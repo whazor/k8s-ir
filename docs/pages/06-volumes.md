@@ -68,7 +68,7 @@ k8s_run(
 
 The same option works on `k8s_test`, `k8s_browser_test`, `k8s_ir_test` and `k8s_volume_test`. Choose it independently for each consumer. Both backends read and write the same Bazel archives.
 
-The IR helper runs one single-threaded FUSE process per claim. It reads clean pages from shared files and writes private 4 KiB pages to sparse files. OverlayFS handles directory changes and deletions. The helper needs read and write access to `/dev/fuse` on the runner. A missing device fails the action.
+One single-threaded IR FUSE process serves all restored claims in a test or recipe. Each claim gets its own directory, writable OverlayFS layer and record of changed pages. The runner bind-mounts only the requested directories into each Pod. Claims can share the same parent files while writing separate 4 KiB pages, even if they change the same file. The helper exits when the test or recipe ends. It needs read and write access to `/dev/fuse` on the runner.
 
 On ext4, a PostgreSQL update used 504 KiB in the writable directory with block copying and 18.63 MiB with the default backend. Median warm time from checkpoint restore to a verified SQL query was about 0.28 seconds for both. Run the comparisons locally with
 

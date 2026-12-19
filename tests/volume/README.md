@@ -89,8 +89,11 @@ excludes shared expanded archives, their sparse metadata mirrors, and
 the helper process. The large-file timer starts just before opening for
 write and ends after fsync and close. Cold extraction and saving a new
 archive still scale with file size. Use this backend for disposable
-fixtures with small writes to large files. It requires a running helper
-per claim and provides no recovery of unsaved changes after a crash.
+fixtures with small writes to large files. One helper serves all restored
+claims in a test or recipe. It serializes requests across claims and
+provides no recovery of unsaved changes after a crash. The block test
+checks that twelve claims share one helper, retain independent writes
+and release all mounts and the process on exit.
 
 ## Defining operations
 

@@ -10,6 +10,13 @@ import time
 from volume import BLOCK, mount_claims, snapshot
 
 helper = sys.argv[1]
+
+
+def helpers():
+    children = Path("/proc/thread-self/children").read_text().split()
+    return [pid for pid in children if os.path.samefile(f"/proc/{pid}/exe", helper)]
+
+
 with tempfile.TemporaryDirectory() as tmp:
     root = Path(tmp)
     base = root / "base"
@@ -31,6 +38,7 @@ with tempfile.TemporaryDirectory() as tmp:
         with ExitStack() as stack:
             claims = mount_claims(stack, store, {"a": [seed], "b": [seed]}, cache, cow=cow)
             a, b = Path(claims["a"]), Path(claims["b"])
+            assert len(helpers()) == (1 if cow else 0)
             start = time.monotonic()
             with (a / "large").open("r+b", buffering=0) as f:
                 f.seek(9)
@@ -46,6 +54,33 @@ with tempfile.TemporaryDirectory() as tmp:
                 assert f.read(len(original)) == original[:9] + b"!" + original[10:]
                 assert other.read(len(original)) == original
         assert not os.path.ismount(a) and not os.path.ismount(b)
+        assert not helpers()
+
+    # All claims inherit exactly the same files. Writes, truncation and
+    # renames must stay local even when the original path is identical.
+    store = root / "many"
+    store.mkdir()
+    seeds = {f"ns/claim-{i}": [seed] for i in range(12)}
+    with ExitStack() as stack:
+        paths = mount_claims(stack, store, seeds, cache, cow=helper)
+        assert len(paths) == len(seeds)
+        assert len(helpers()) == 1
+        assert {os.stat(path).st_dev for path in paths.values()} == {(store / "cow").stat().st_dev}
+        for i, path in enumerate(paths.values()):
+            data = Path(path) / "data"
+            with data.open("r+b", buffering=0) as writer:
+                writer.truncate(BLOCK + i)
+                os.pwrite(writer.fileno(), bytes([i]), 3)
+            data.rename(Path(path) / "renamed")
+        for i, path in enumerate(paths.values()):
+            expected = original[:3] + bytes([i]) + original[4:BLOCK+i]
+            assert (Path(path) / "renamed").read_bytes() == expected
+        assert len(helpers()) == 1
+        print(f"{len(paths)} claims served by one FUSE helper")
+    assert not helpers()
+    assert not os.path.ismount(store / "cow")
+    assert not any(os.path.ismount(p) for p in paths.values())
+    assert not any(os.path.ismount(p) for p in (store / "backing").iterdir())
 
     store = root / "edit"
     store.mkdir()

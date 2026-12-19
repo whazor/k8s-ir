@@ -194,7 +194,14 @@ def cached_layer(seed, link, cache, parents):
 
 
 def mount_claims(stack, store, seeds, cache=None, report_sizes=False, volume_parents=None, cow=None):
+    if not seeds:
+        return {}
     overlay.isolate()
+    if cow:
+        backing = store / "backing"
+        shared = store / "cow"
+        backing.mkdir(mode=0o700)
+        shared.mkdir(mode=0o700)
     scratch = store
     if cache:
         cache.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -235,18 +242,24 @@ def mount_claims(stack, store, seeds, cache=None, report_sizes=False, volume_par
         for path in (root, upper, work):
             path.mkdir(mode=0o700)
         if cow:
-            backing = store / f"backing-{index}"
-            backing.mkdir(mode=0o700)
-            overlay.mount(stack, store, [mirrors[s] for s in ordered], upper, work, backing)
-            overlay.mount_cow(stack, cow, backing, root)
+            private = backing / root.name
+            private.mkdir(mode=0o700)
+            overlay.mount(stack, store, [mirrors[s] for s in ordered], upper, work, private)
         else:
             overlay.mount(stack, store, chain, upper, work, root)
-        if report_sizes:
-            stack.callback(report, claim, root, upper)
         sources[claim] = str(root)
+    if cow:
+        # Mount after every backing overlay is ready. ExitStack removes the
+        # individual binds before stopping FUSE and releasing the overlays.
+        overlay.mount_cow(stack, cow, backing, shared)
+        for path in sources.values():
+            root = Path(path)
+            overlay.bind(stack, shared / root.name, root)
     if report_sizes:
-        shared = size(*layers.values())
-        print(f"volume store: {len(layers)} layers ({shared}), {len(sources)} private mounts", flush=True)
+        for index, (claim, path) in enumerate(sources.items()):
+            stack.callback(report, claim, Path(path), scratch / f"upper-{index}")
+        footprint = size(*layers.values())
+        print(f"volume store: {len(layers)} layers ({footprint}), {len(sources)} private mounts", flush=True)
     return sources
 
 

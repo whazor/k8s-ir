@@ -63,5 +63,6 @@ constant SEEK_END
 calloc
 free
 strcmp
+strcspn
 strdup
 tsearch
