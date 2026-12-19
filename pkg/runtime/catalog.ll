@@ -191,7 +191,13 @@ define i1 @catalog_functions(ptr %db) {
   ret i1 %ok
 }
 
+@dir_error = private constant [31 x i8] c"Cannot enter K8S_IR_IMAGES=%s\0A\00"
+@read_error = private constant [57 x i8] c"Cannot read %s/catalog.json (expected 1 to 65535 bytes)\0A\00"
+@parse_error = private constant [30 x i8] c"Cannot load catalog.json: %s\0A\00"
+@watch_error = private constant [44 x i8] c"Cannot watch K8S_IR_IMAGES=%s with inotify\0A\00"
+
 define i1 @catalog_open(ptr %db, ptr %base, ptr %dir) {
+entry:
   %stp = alloca ptr
   %cd = call i32 @c_chdir(ptr %dir)
   %valid = icmp eq i32 %cd, 0
@@ -208,7 +214,7 @@ load:
 prepare:
   %rc = call i32 @c_sqlite3_prepare_v2(ptr %db, ptr @load_images, i32 -1, ptr %stp, ptr null)
   %ok = icmp eq i32 %rc, 0
-  br i1 %ok, label %parse, label %fail
+  br i1 %ok, label %parse, label %sql_error
 parse:
   %st = load ptr, ptr %stp
   %len = trunc i64 %n to i32
@@ -216,7 +222,7 @@ parse:
   %row = call i32 @c_sqlite3_step(ptr %st)
   call i32 @c_sqlite3_finalize(ptr %st)
   %loaded = icmp eq i32 %row, 101
-  br i1 %loaded, label %watch, label %fail
+  br i1 %loaded, label %watch, label %sql_error
 watch:
   %nb = call i32 @c_IN_NONBLOCK()
   %clo = call i32 @c_IN_CLOEXEC()
@@ -234,10 +240,21 @@ listen:
   %both = or i32 %read, %persist
   %bits = trunc i32 %both to i16
   %ev = call ptr @c_event_new(ptr %base, i32 %in, i16 %bits, ptr @pidfiles, ptr %db)
+  %allocated = icmp ne ptr %ev, null
+  br i1 %allocated, label %add, label %fail
+add:
   %result = call i32 @c_event_add(ptr %ev, ptr null)
   %registered = icmp eq i32 %result, 0
-  ret i1 %registered
+  br i1 %registered, label %done, label %fail
+done:
+  ret i1 true
+sql_error:
+  %why = call ptr @c_sqlite3_errmsg(ptr %db)
+  call i32 @c_dprintf(i32 2, ptr @parse_error, ptr %why)
+  ret i1 false
 fail:
+  %message = phi ptr [@dir_error, %entry], [@read_error, %load], [@watch_error, %watch], [@watch_error, %listen], [@watch_error, %add]
+  call i32 @c_dprintf(i32 2, ptr %message, ptr %dir)
   ret i1 false
 }
 

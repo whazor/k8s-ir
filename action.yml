@@ -1,0 +1,20 @@
+name: Start k8s-ir
+description: Start a disposable Kubernetes API and rootless workloads on an Ubuntu amd64 runner
+inputs:
+  image:
+    description: Prepare only this exact registry.k8s.io reference. By default prepare the complete test catalog.
+    required: false
+  package:
+    description: Local .deb for testing. By default install the matching GitHub Release.
+    required: false
+outputs:
+  url:
+    description: Loopback API URL
+  kubeconfig:
+    description: Path to the generated kubeconfig, also exported as KUBECONFIG
+  images:
+    description: Path to the prepared catalog
+runs:
+  using: node24
+  main: .github/action/start.js
+  post: .github/action/stop.js

@@ -218,6 +218,9 @@ fail:
   ret i1 false
 }
 
+@conflict = private constant [56 x i8] c"K8S_IR_IMAGES and K8S_IR_BUNDLE are mutually exclusive\0A\00"
+@bundle_error = private constant [39 x i8] c"Cannot read image in K8S_IR_BUNDLE=%s\0A\00"
+
 ; A restored test server has its SQL functions already. Open only the
 ; branch's catalog, pidfile watcher and child reaper after restore.
 define i1 @runtime_configure(ptr %db, ptr %base) {
@@ -227,11 +230,16 @@ define i1 @runtime_configure(ptr %db, ptr %base) {
   %images = icmp ne ptr %dir, null
   br i1 %images, label %check, label %legacy
 check:
-  br i1 %unset, label %open, label %fail
+  br i1 %unset, label %open, label %conflict
+conflict:
+  call i32 @c_dprintf(i32 2, ptr @conflict, ptr null)
+  ret i1 false
 open:
   %loaded = call i1 @catalog_open(ptr %db, ptr %base, ptr %dir)
   store i1 %loaded, ptr @catalog
-  br i1 %loaded, label %watch, label %fail
+  br i1 %loaded, label %watch, label %invalid
+invalid:
+  ret i1 false
 legacy:
   br i1 %unset, label %done, label %cd
 cd:
@@ -259,6 +267,7 @@ watch:
 done:
   ret i1 true
 fail:
+  call i32 @c_dprintf(i32 2, ptr @bundle_error, ptr %path)
   ret i1 false
 }
 

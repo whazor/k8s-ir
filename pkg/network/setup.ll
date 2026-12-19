@@ -34,6 +34,10 @@ declare i1 @policy_identity(i32)
 @connect4_len = external constant i64
 @network_mode = global i32 0
 @catalog = external global i1
+declare i1 @catalog_writable()
+@catalog_error = private constant [150 x i8] c"K8S_IR_IMAGES is not writable in the runtime namespace. Prepare the catalog and run the server as the same user. Check parent directory permissions.\0A\00"
+@mode_error = private constant [56 x i8] c"K8S_IR_IMAGES requires K8S_IR_NETWORK=rootless or ebpf\0A\00"
+
 @service_fd = global i32 -1
 @cgroup = internal global i32 -1
 @cluster_pid = internal global i32 0
@@ -174,8 +178,10 @@ choose:
   br i1 %off, label %disabled, label %which
 disabled:
   %images = load i1, ptr @catalog
-  %plain = xor i1 %images, true
-  ret i1 %plain
+  br i1 %images, label %incompatible, label %done
+incompatible:
+  call i32 @c_dprintf(i32 2, ptr @mode_error, ptr null)
+  ret i1 false
 which:
   %bundle = call ptr @c_getenv(ptr @bundle_env)
   %none = icmp eq ptr %bundle, null
@@ -202,6 +208,15 @@ bpf:
   store i32 2, ptr @network_mode
   br i1 %attached, label %create, label %fail
 create:
+  %catalog = load i1, ptr @catalog
+  br i1 %catalog, label %probe, label %netns
+probe:
+  %writable = call i1 @catalog_writable()
+  br i1 %writable, label %netns, label %readonly
+readonly:
+  call i32 @c_dprintf(i32 2, ptr @catalog_error, ptr null)
+  ret i1 false
+netns:
   %pid = call i32 @c_getpid()
   store i32 %pid, ptr @cluster_pid
   %net = call i32 @c_CLONE_NEWNET()

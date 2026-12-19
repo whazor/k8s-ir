@@ -41,7 +41,7 @@ evhttp_request_get_input_buffer
 evhttp_request_get_input_headers
 evhttp_request_get_output_headers
 evhttp_request_get_uri
-evhttp_send_error
+evbuffer_add_printf
 evhttp_send_reply
 evhttp_send_reply_chunk
 evhttp_send_reply_start

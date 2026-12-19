@@ -1,3 +1,4 @@
+declare void @api_error(ptr, i32)
 @root = private constant [7 x i8] c"--root\00"
 @state = private constant [6 x i8] c"state\00"
 @manager = private constant [26 x i8] c"--cgroup-manager=disabled\00"
@@ -96,10 +97,10 @@ release:
   call i32 @c_close(i32 %err)
   br label %busy
 busy:
-  call void @c_evhttp_send_error(ptr %req, i32 503, ptr null)
+  call void @api_error(ptr %req, i32 503)
   ret void
 invalid:
-  call void @c_evhttp_send_error(ptr %req, i32 400, ptr null)
+  call void @api_error(ptr %req, i32 400)
   ret void
 redirect:
   %rd = call i32 @c_O_RDONLY()

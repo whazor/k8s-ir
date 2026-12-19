@@ -1,3 +1,4 @@
+declare void @api_error(ptr, i32)
 ; One event loop owns the SQLite connection. No borrowed request data escapes
 ; the callback. Linux x86-64, libevent 2.1, SQLite with JSON enabled.
 @bootstrap = external constant i8
@@ -100,11 +101,11 @@ route:
   %allowed = icmp eq i32 %permission, 200
   br i1 %allowed, label %dispatch, label %deny
 deny:
-  call void @c_evhttp_send_error(ptr %req, i32 %permission, ptr null)
+  call void @api_error(ptr %req, i32 %permission)
   ret void
 dispatch:
   %routed = call i1 @dispatch_request(ptr %db, i1 %get)
-  br i1 %routed, label %read, label %fail
+  br i1 %routed, label %read, label %internal
 read:
   %out = load ptr, ptr @sql_result
   %row = call i32 @c_sqlite3_step(ptr %out)
@@ -153,7 +154,7 @@ binary:
 unsupported:
   call i32 @c_sqlite3_reset(ptr %out)
   call void @c_evbuffer_free(ptr %buffer)
-  call void @c_evhttp_send_error(ptr %req, i32 400, ptr null)
+  call void @api_error(ptr %req, i32 400)
   ret void
 http:
   call i32 @c_evbuffer_add(ptr %buffer, ptr %text, i64 %size)
@@ -175,11 +176,14 @@ notify:
 done_reply:
   ret void
 release:
+  call void @report(ptr %db)
   call i32 @c_sqlite3_reset(ptr %out)
-  br label %fail
+  br label %internal
 fail:
   call void @report(ptr %db)
-  call void @c_evhttp_send_error(ptr %req, i32 500, ptr null)
+  br label %internal
+internal:
+  call void @api_error(ptr %req, i32 500)
   ret void
 }
 
@@ -427,7 +431,7 @@ reply:
   call void @c_evhttp_send_reply(ptr %request, i32 %code, ptr null, ptr %body)
   br label %done
 bad:
-  call void @c_evhttp_send_error(ptr %request, i32 502, ptr null)
+  call void @api_error(ptr %request, i32 502)
   br label %done
 done:
   ret void
@@ -477,7 +481,7 @@ release:
   call void @c_free(ptr %slot)
   br label %bad
 bad:
-  call void @c_evhttp_send_error(ptr %request, i32 502, ptr null)
+  call void @api_error(ptr %request, i32 502)
   ret void
 }
 

@@ -1,0 +1,42 @@
+#!/usr/bin/python3 -I
+"""Download the pinned catalog or one exact reference and verify each blob before unpacking."""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import shutil
+import sys
+import tempfile
+from urllib.request import urlopen
+
+lib = Path("/usr/lib/k8s-ir")
+sys.path.insert(0, str(lib))
+from prepare import prepare
+
+images = json.loads((lib / "images.json").read_text())
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("directory", type=Path)
+parser.add_argument("--image", choices=images)
+args = parser.parse_args()
+if args.directory.exists():
+    parser.error("Choose a new catalog directory")
+
+with tempfile.TemporaryDirectory() as tmp:
+    index = Path(tmp) / "images.json"
+    (index.parent / "blobs").mkdir()
+    for ref, parts in images.items():
+        if args.image and args.image != ref:
+            continue
+        registry, repo = ref.rsplit(":", 1)[0].split("/", 1)
+        for blob in [parts["config"], *parts["layers"]]:
+            path = index.parent / blob
+            if path.exists():
+                continue
+            url = f"https://{registry}/v2/{repo}/blobs/sha256:{path.name}"
+            with urlopen(url, timeout=90) as stream, path.open("xb") as target:
+                shutil.copyfileobj(stream, target)
+            with path.open("rb") as source:
+                if hashlib.file_digest(source, "sha256").hexdigest() != path.name:
+                    raise SystemExit(f"Digest mismatch for {url}")
+    index.write_text(json.dumps(images))
+    prepare(index, args.directory.absolute(), args.image)

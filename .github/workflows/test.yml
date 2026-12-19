@@ -1,0 +1,58 @@
+name: Test and package
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
+      - name: Pin nixpkgs and Bazelisk
+        run: |
+          nixpkgs=$(nix eval --impure --raw --expr 'builtins.fetchTarball {
+            url = "https://github.com/NixOS/nixpkgs/archive/02c087f3fe673c9e317f206a627cb6b910336dbe.tar.gz";
+            sha256 = "sha256-IoNisKcGbUjdd45qCqywGMCYmZ5EnkxezvLII0FWwNA=";
+          }')
+          echo "NIX_PATH=nixpkgs=$nixpkgs" >> "$GITHUB_ENV"
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 https://github.com/bazelbuild/bazelisk/releases/download/v1.31.0/bazelisk-linux-amd64 -o bazel
+          echo '37c6c243a5a0d2cb6a16a74012c108c47ae9eb5c0455251881e66e7f393a4ce1  bazel' | sha256sum -c -
+          chmod +x bazel
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - name: Test the API, workloads, networking and GitOps
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          trap 'sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1' EXIT
+          bazel test --jobs=2 --test_output=errors //:smoke //:access //tests/api:controller_api \
+            //:workloads //tests/network:rootless //tests/network:catalog_root //:gitops
+      - name: Build Debian package and test signed APT installation
+        id: package
+        run: |
+          version=$(cat packaging/version)
+          bazel build --jobs=2 --define DEB_VERSION="$version" //packaging:apt
+          bash packaging/test.sh
+          cd bazel-bin/packaging/apt
+          echo "path=$PWD/k8s-ir_${version}_amd64.deb" >> "$GITHUB_OUTPUT"
+      - uses: ./
+        with:
+          package: ${{ steps.package.outputs.path }}
+          image: registry.k8s.io/e2e-test-images/busybox:1.37.0-1
+      - name: Verify the installed Action with kubectl
+        run: |
+          kubectl create deployment canary --image=registry.k8s.io/e2e-test-images/busybox:1.37.0-1 -- sleep 60
+          kubectl wait --for=condition=Ready pod -l app=canary --timeout=45s
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: apt
+          path: bazel-bin/packaging/apt/
+          if-no-files-found: error

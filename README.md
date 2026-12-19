@@ -1,4 +1,4 @@
-# k8s-ir (maybe kirs?)
+# k8s-ir: vibe-coded kubernetes in LLVM IR
 
 k8s-ir is a single-node Kubernetes implementation for local development and CI.
 Start a fresh cluster for each test so parallel jobs can use the same resource
@@ -14,15 +14,17 @@ names and a failed run can't leave state behind for the next one.
 - **Skip unchanged tests.** A warm Bazel run reused **132 of 132** test
   results without starting any clusters.
 
-### Cluster overhead with Immich running
+### Cluster overhead with HTTP policy enabled
 
-![k8s-ir with eBPF used 7 mCPU at idle and 37.2 MiB of memory, compared with 37 mCPU and 625 MiB for K3s.](docs/assets/immich-overhead.svg)
+![Whole-VM usage with HTTP policy enabled. k8s-ir used 1.4 mCPU and 289 MiB at idle, 99.9 mCPU and 284 MiB at 100 requests per second. Cilium on K3s used 90.7 mCPU and 1,087 MiB at idle, 195.2 mCPU and 1,088 MiB at 100 requests per second.](docs/assets/cilium-overhead.svg)
 
-Both clusters ran Immich. The chart counts only the CPU and memory used by
-the cluster and container runtime. It excludes usage by Immich, its dependencies and Flux.
-Idle CPU is averaged over 30 quiet seconds. The k8s-ir values are medians
-from three fresh VMs. The K3s values come from one earlier run.
-[See how we measured overhead.](docs/pages/11-benchmarks.md#immich-with-cached-sqlite-statements)
+Each stack ran in a fresh VM with two vCPUs and 4 GiB of RAM. We measured
+one minute at idle and one minute at 100 verified HTTP requests per second.
+Both metrics include the kernel, runtime, control plane and test Pods. Memory
+is the guest's total RAM minus Linux's estimate of available RAM.
+
+The chart shows medians from [two runs in opposite orders](tests/comparison/cilium/#comparing-cpu-and-memory).
+The CPU bars share one scale and the memory bars share another. Both start at zero.
 
 ### Pod-to-Service throughput
 
@@ -37,11 +39,48 @@ A separate Cilium run with automatic port selection hit timeouts.
 [See the setup and raw results.](tests/comparison/cilium/)
 
 k8s-ir is written in LLVM IR and offers no safety guarantees. Use it for
-trusted development and test workloads only. Process snapshots and
-copy-on-write volumes are planned.
+trusted development and test workloads only. The [memory snapshot test](tests/memory/)
+can resume a running API server in a rootless OCI container using CRIU.
 
 Run `bazel run //docs:serve -- 8000` to browse the [documentation](http://127.0.0.1:8000).
 See [docs/README.md](docs/README.md) to add a guide or build the static site.
+
+## Run in GitHub Actions
+
+Use a disposable Ubuntu amd64 runner. The Action installs the matching
+[Debian release](https://github.com/whazor/k8s-ir/releases), prepares the
+catalog, starts the server and exports `KUBECONFIG` for later steps. It
+stops the server and removes the private cluster directory after the job.
+
+```yaml
+jobs:
+  integration:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: whazor/k8s-ir@v0.1.0
+        with:
+          image: registry.k8s.io/e2e-test-images/busybox:1.37.0-1
+      - run: |
+          kubectl create deployment canary --image=registry.k8s.io/e2e-test-images/busybox:1.37.0-1 -- sleep 60
+          kubectl wait --for=condition=Ready pod -l app=canary --timeout=45s
+```
+
+Omit `image` to prepare all pinned test images. The outputs are `url`,
+`kubeconfig` and `images`. The Action needs passwordless sudo for APT.
+On GitHub-hosted runners it temporarily sets
+`kernel.apparmor_restrict_unprivileged_userns=0` if needed and restores it
+after the job. Self-hosted runners must already permit user namespaces.
+Use only trusted workloads. The loopback API allows anonymous requests.
+
+For other CI systems, install the [amd64 package](packaging/) with
+`sudo apt-get install ./k8s-ir_0.1.0_amd64.deb` and run the following
+as one user.
+
+```bash
+work="$(mktemp -d)"
+k8s-ir-prepare "$work/images"
+K8S_IR_NETWORK=rootless K8S_IR_IMAGES="$work/images" k8s-ir
+```
 
 ## Local development
 
@@ -116,7 +155,13 @@ bazel run //tools/oci:prepare -- "$work/images"
 K8S_IR_NETWORK=rootless K8S_IR_IMAGES="$work/images" bazel-bin/k8s-ir
 ```
 
-Use the exact image names in `$work/images/catalog.json`. Each container
+Use the exact keys in `$work/images/catalog.json`, including the registry
+and tag, for example `registry.k8s.io/e2e-test-images/busybox:1.37.0-1`.
+Prepare and run as the same user. Root works with its own catalog. Using
+`sudo` only for the server can leave it unable to write the runner's private
+catalog after entering the user namespace. Keep the parent path accessible.
+
+Each container
 gets its own OverlayFS layer backed by a 128 MiB tmpfs. Siblings share the
 Pod IP and disk-backed emptyDir directories. The catalog supports command
 and argument overrides, environment expansion, ConfigMap, Secret and
@@ -187,6 +232,25 @@ for the upstream reference, offline staging and browser commands.
 For a multi-service example, [the Immich test](tests/immich/) uploads a PNG,
 replaces PostgreSQL and the Immich server in turn, then signs in and reads
 the original after each replacement. Run it explicitly with `bazel test //:immich`.
+
+## Cache integration test setup
+
+Follow [Reusable Bazel fixtures](docs/pages/07a-fixtures.md) to share a migrated
+PostgreSQL volume across tests and give each branch its own writable copy.
+
+Run `bazel test //:state_graph --nocache_test_results` to [combine a live API
+checkpoint with cached PostgreSQL volumes](tests/state/). Each branch starts
+a private Pod. Run `tests/state/benchmark.sh` to measure time to the first
+verified SQL read with fresh and cached databases.
+
+Run `bazel test --jobs=2 --nocache_test_results //tests/cnpg:operator` to
+[bootstrap PostgreSQL with CloudNativePG](tests/cnpg/) and verify SQL.
+Run `bazel test --jobs=2 --nocache_test_results //:process_graph` to
+[resume a checkpointed child process in two Pods](tests/process/).
+
+Run `bazel test //:memory_graph --nocache_test_results --test_output=all`
+twice to [branch tests from a running API server](tests/memory/).
+The second run reuses both checkpoints and restores a private copy for each test.
 
 [The PostgreSQL volume graph](tests/volume/) demonstrates cacheable volume
 operations and isolated branches. Run `bazel test //:volume_graph --nocache_test_results`

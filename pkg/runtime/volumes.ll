@@ -30,8 +30,7 @@ define internal void @free_path(ptr %base) {
 
 ; Every bind source originates under the operator's private catalog. The
 ; Pod only specifies the destination in its own mount namespace.
-define internal void @new_volume(ptr %ctx, i32 %argc, ptr %args) {
-  %buf = call ptr @c_calloc(i64 1, i64 4096)
+define internal ptr @make_volume(ptr %buf) {
   %cwd = call ptr @c_getcwd(ptr %buf, i64 4080)
   %ok = icmp ne ptr %cwd, null
   br i1 %ok, label %create, label %fail
@@ -40,6 +39,29 @@ create:
   %append = getelementptr i8, ptr %buf, i64 %len
   call void @llvm.memcpy.p0.p0.i64(ptr %append, ptr @suffix, i64 12, i1 false)
   %base = call ptr @c_mkdtemp(ptr %buf)
+  ret ptr %base
+fail:
+  ret ptr null
+}
+
+; Root may have read the catalog before losing access in the user namespace.
+; Probe the same absolute path used for generated files, including its parents.
+define i1 @catalog_writable() {
+  %buf = alloca [4096 x i8]
+  %base = call ptr @make_volume(ptr %buf)
+  %ready = icmp ne ptr %base, null
+  br i1 %ready, label %remove, label %fail
+remove:
+  %rc = call i32 @c_remove(ptr %base)
+  %ok = icmp eq i32 %rc, 0
+  ret i1 %ok
+fail:
+  ret i1 false
+}
+
+define internal void @new_volume(ptr %ctx, i32 %argc, ptr %args) {
+  %buf = call ptr @c_calloc(i64 1, i64 4096)
+  %base = call ptr @make_volume(ptr %buf)
   %ready = icmp ne ptr %base, null
   br i1 %ready, label %publish, label %fail
 publish:

@@ -6,6 +6,17 @@ toolchain = use_repo_rule("//build:tools.bzl", "nix_tools")
 toolchain(name = "tools")
 
 http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
+# Ubuntu 24.04's SQLite predates ordered JSON aggregates.
+http_archive(
+    name = "deb_sqlite",
+    urls = ["https://www.sqlite.org/2026/sqlite-amalgamation-3530300.zip"],
+    sha256 = "646421e12aac110282ef8cc68f1a62d4bb15fc7b8f09da0b53e29ee690500431",
+    strip_prefix = "sqlite-amalgamation-3530300",
+    build_file_content = 'exports_files(["sqlite3.c"])',
+)
+deb_tools = use_repo_rule("//build:tools.bzl", "deb_tools")
+deb_tools(name = "deb_tools")
+
 http_archive(
     name = "kubernetes_tests",
     urls = ["https://dl.k8s.io/release/v1.34.1/kubernetes-test-linux-amd64.tar.gz"],
@@ -18,6 +29,13 @@ conformance_cases = use_repo_rule("//build:conformance.bzl", "conformance_cases"
 conformance_cases(name = "conformance_cases", runner = "@kubernetes_tests//:e2e.test", tools = "@tools//:result", expected = 424)
 
 http_file = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_file")
+# Link against Noble's versioned Jansson ABI (different from nixpkgs).
+http_file(
+    name = "deb_jansson",
+    urls = ["https://archive.ubuntu.com/ubuntu/pool/main/j/jansson/libjansson4_2.14-2build2_amd64.deb"],
+    sha256 = "0cf79113f5d193ce9af2be2ff4b2c3b30dd4e55a0b6c47f7d28f6c849ff3aa60",
+)
+
 http_file(
     name = "kubectl",
     urls = ["https://dl.k8s.io/release/v1.34.1/bin/linux/amd64/kubectl"],
@@ -189,6 +207,11 @@ http_file(
     name = "core_proto",
     urls = ["https://raw.githubusercontent.com/kubernetes/kubernetes/v1.34.1/staging/src/k8s.io/api/core/v1/generated.proto"],
     sha256 = "751d13440b321e3e423cc41379fd9e8d45e1612bd8df06d13e61394cfb527469",
+)
+http_file(
+    name = "apps_proto",
+    urls = ["https://raw.githubusercontent.com/kubernetes/kubernetes/v1.34.1/staging/src/k8s.io/api/apps/v1/generated.proto"],
+    sha256 = "d1c3c759bf4849227aa39e7f0841382a81ce8b8d2839d5a0b09ef42787aa2bb3",
 )
 http_file(
     name = "batch_proto",

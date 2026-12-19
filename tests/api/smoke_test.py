@@ -20,6 +20,9 @@ def smoke(url, api):
     cli("create", "configmap", "shell-check", "--from-literal=value=hello")
     assert cli("get", "cm", "shell-check", "-o", "jsonpath={.data.value}") == "hello"
     cli("delete", "cm", "shell-check", "--wait=false")
+    cli("create", "deployment", "canary", "--image=example:test")
+    assert cli("get", "deployment", "canary", "-o", "jsonpath={.spec.template.spec.containers[0].image}") == "example:test"
+    cli("delete", "deployment", "canary", "--wait=false")
     for path in ["/apis/unknown/v1/pods", "/api/v1/namespaces//pods",
                  "/api/v1/namespaces/default/pods/x/unhandled", "/api/v1/pods/foo/bar"]:
         api(path, expected=404)

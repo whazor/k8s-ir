@@ -1,0 +1,42 @@
+load("@deb_tools//:tools.bzl", "DPKG", "PATCHELF")
+load("@tools//:paths.bzl", "BPF", "CLANG", "EVENT", "EVENT_SSL", "SSL", "TEST_PATH")
+load(":apt.bzl", "apt_repository")
+
+genrule(
+    name = "sqlite",
+    srcs = ["@deb_sqlite//:sqlite3.c"],
+    outs = ["sqlite.o"],
+    cmd = CLANG + "/bin/clang -O2 -fPIC -DSQLITE_OMIT_LOAD_EXTENSION -c $< -o $@",
+    tags = ["no-remote"],
+)
+
+genrule(
+    name = "jansson",
+    srcs = ["@deb_jansson//file"],
+    outs = ["libjansson.so.4"],
+    cmd = "export PATH=" + TEST_PATH + "; " + DPKG + " -x $< $@.tmp && cp $@.tmp/usr/lib/x86_64-linux-gnu/libjansson.so.4 $@",
+    tags = ["no-remote"],
+)
+
+genrule(
+    name = "server",
+    srcs = ["//:deb_ir", ":sqlite", ":jansson"],
+    outs = ["k8s-ir"],
+    cmd = CLANG + "/bin/clang -O2 -Wno-unused-command-line-argument $(SRCS) " +
+          " ".join(["-L" + lib + "/lib" for lib in [EVENT_SSL, EVENT, SSL, BPF]]) +
+          " -lbpf -levent_openssl -lssl -lcrypto -levent -lm -o $@ && " +
+          PATCHELF + " --remove-rpath --set-interpreter /lib64/ld-linux-x86-64.so.2 $@",
+    tags = ["no-remote"],
+)
+
+apt_repository(
+    name = "apt",
+    srcs = [
+        ":server",
+        "//:LICENSE",
+        "//:LICENSES/GPL-2.0-only.txt",
+        "//tools/oci:prepare.py",
+        "@e2e_images//:images.json",
+        "k8s-ir-prepare",
+    ],
+)

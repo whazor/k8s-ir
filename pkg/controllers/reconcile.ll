@@ -11,6 +11,7 @@
 @job_status = external constant i8
 @rs = private constant [12 x i8] c"replicasets\00"
 @pods = private constant [5 x i8] c"pods\00"
+@controller_error = private constant [29 x i8] c"Controller write failed: %s\0A\00"
 @cache = internal global [12 x ptr] zeroinitializer
 
 declare i64 @llvm.cttz.i64(i64, i1 immarg)
@@ -53,9 +54,14 @@ number:
 write:
   %rc = call i32 @c_sqlite3_step(ptr %st)
   %done = icmp eq i32 %rc, 101
+  br i1 %done, label %clear, label %report
+report:
+  ; sqlite3_reset on the parent cursor and ROLLBACK erase the error.
+  %why = call ptr @c_sqlite3_errmsg(ptr %db)
+  call i32 @c_dprintf(i32 2, ptr @controller_error, ptr %why)
   br label %clear
 clear:
-  %result = phi i1 [false, %number], [%done, %write]
+  %result = phi i1 [false, %number], [true, %write], [false, %report]
   call i32 @c_sqlite3_reset(ptr %st)
   call i32 @c_sqlite3_clear_bindings(ptr %st)
   ret i1 %result

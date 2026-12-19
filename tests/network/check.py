@@ -36,6 +36,22 @@ def bundle(script):
 env = dict(os.environ, K8S_IR_NETWORK=mode, K8S_IR_BUNDLE=str(tmp))
 bundle("exit 1")
 if mode == "rootless":
+    def rejected(message, **options):
+        result = subprocess.run([server], env=dict(os.environ, **options), capture_output=True, timeout=4)
+        assert result.returncode == 1 and not result.stdout and message in result.stderr, result
+
+    catalog = tmp / "catalog.json"
+    images = dict(K8S_IR_IMAGES=str(tmp))
+    rejected(b"mutually exclusive", **images, K8S_IR_BUNDLE=str(tmp))
+    rejected(b"Cannot enter", K8S_IR_IMAGES=str(tmp / "missing"))
+    rejected(b"Cannot read", **images)
+    catalog.write_bytes(b" " * 65536)
+    rejected(b"65535", **images)
+    catalog.write_text("{")
+    rejected(b"malformed JSON", **images)
+    catalog.write_text("{}")
+    rejected(b"rootless or ebpf", **images)
+    rejected(b"rootless or ebpf", **images, K8S_IR_NETWORK="isolated")
     for invalid in ("invalid", "ebpf"):
         result = subprocess.run([server], env=dict(env, K8S_IR_NETWORK=invalid, K8S_IR_CGROUP=""),
                                 capture_output=True, timeout=4)

@@ -19,3 +19,14 @@ sh_test(
     tags = ["manual", "local"],
     size = "medium",
 )
+
+sh_test(
+    name = "catalog_root",
+    srcs = ["vm.sh"],
+    args = ["$(location @net_vm//:vm.env)", "$(location //:server)", BUSYBOX + "/bin/busybox",
+            PYTHON, IP + "/bin/ip", CRUN + "/bin/crun", "$(location catalog_root.py)"],
+    data = ["//:server", "//build:cluster.py", "catalog_root.py", "//tools/oci:prepare.py", "@net_vm//:vm.env"],
+    env = {"PATH": TEST_PATH},
+    tags = ["manual", "local"],
+    size = "medium",
+)

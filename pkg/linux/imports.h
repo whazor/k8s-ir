@@ -43,3 +43,4 @@ typedef void varargs_execl(const char *, const char *, const char *, const char 
                           const char *, const char *);
 typedef void varargs_openat(mode_t);
 typedef void varargs_fcntl(int);
+typedef void varargs_evbuffer_add_printf(int, const char *, const char *);

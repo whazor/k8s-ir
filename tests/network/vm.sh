@@ -7,6 +7,7 @@ cp -L "$2" "$root/server"
 cp -L "$3" "$root/bin/busybox"
 ln -s busybox "$root/bin/sh"
 cp build/cluster.py "$root/"
+if [[ -f tools/oci/prepare.py ]]; then cp tools/oci/prepare.py "$root/"; fi
 cp "${7:-tests/network/check.py}" "$root/check.py"
 if [[ $# -ge 8 ]]; then
     cp "$8" "$root/fixture.json"
@@ -22,7 +23,7 @@ cp -r "$4"/lib/python3.* "$root$4/lib/"
 ldd "$2" "$4/bin/python3" "$5" "$6" "$4"/lib/python3.*/lib-dynload/*.so |
     awk '/=> \/nix/ {print $3} /^[[:space:]]*\/nix.* \(0x/ {print $1}' |
     sort -u | while read -r lib; do install -D "$lib" "$root$lib"; done
-for driver in llc stp bridge veth; do
+for driver in llc stp bridge veth overlay; do
     path="$(find "$modules/kernel" -name "$driver.ko*" -print -quit)"
     [[ -n "$path" ]] || continue
     case "$path" in
@@ -39,7 +40,7 @@ mount -t proc proc /proc
 mount -t sysfs sys /sys
 mount -t devtmpfs dev /dev
 mount -t cgroup2 none /sys/fs/cgroup
-for module in llc stp bridge veth; do
+for module in llc stp bridge veth overlay; do
     [ ! -e /$module.ko ] || insmod /$module.ko
 done
 ip link set lo up
@@ -55,6 +56,7 @@ cat > "$root/init" <<'INIT'
 /bin/busybox mkdir /system
 /bin/busybox mount -t tmpfs tmpfs /system
 /bin/busybox cp -a /bin /etc /sys /proc /dev /tmp /run /nix /server /check.py /cluster.py /guest /*.ko /system/
+if [ -f /prepare.py ]; then /bin/busybox cp /prepare.py /system/; fi
 if [ -f /fixture.json ]; then /bin/busybox cp /pod.py /fixture.json /key.pem /crt.pem /system/; fi
 exec /bin/busybox switch_root /system /guest
 INIT

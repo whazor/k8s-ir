@@ -111,3 +111,16 @@ def _browser_tools(ctx):
     ctx.file("playwright.sh", ctx.read(runner))
 
 browser_tools = repository_rule(implementation = _browser_tools, local = True, environ = ["NIX_PATH"])
+
+def _deb_tools(ctx):
+    manifest = _build(ctx, ["--expr", """
+        with import <nixpkgs> {};
+        writeText "deb-tools.bzl" ''
+          DPKG = "${dpkg}/bin/dpkg-deb"
+          PATCHELF = "${patchelf}/bin/patchelf"
+        ''
+    """])
+    ctx.file("BUILD.bazel", 'exports_files(["tools.bzl"])')
+    ctx.file("tools.bzl", ctx.read(manifest))
+
+deb_tools = repository_rule(implementation = _deb_tools, local = True, environ = ["NIX_PATH"])

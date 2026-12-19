@@ -1,3 +1,4 @@
+declare void @api_error(ptr, i32)
 ; Stream slots are exclusively owned by the event loop. SQLite stores only
 ; numeric slot IDs. Closing the connection invalidates a slot before reuse.
 @streams = internal global [256 x ptr] zeroinitializer
@@ -50,7 +51,7 @@ start:
   call void @c_evhttp_send_reply_start(ptr %req, i32 200, ptr null)
   ret void
 fail:
-  call void @c_evhttp_send_error(ptr %req, i32 503, ptr null)
+  call void @api_error(ptr %req, i32 503)
   ret void
 }
 

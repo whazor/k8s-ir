@@ -30,7 +30,7 @@ print(Path(sys.argv[1]).read_text())
 scalars = {"int32": 1, "int64": 1, "bool": 2, "string": 3, "bytes": 4, "double": 5}
 roots = [
     "ConfigMap", "Secret", "CustomResourceDefinition", "DeleteOptions", "Service",
-    "Pod", "Lease", "ServiceAccount", "Role", "RoleBinding", "PersistentVolumeClaim", "Job", "PodDisruptionBudget",
+    "Deployment", "Pod", "Lease", "ServiceAccount", "Role", "RoleBinding", "PersistentVolumeClaim", "Job", "PodDisruptionBudget",
 ]
 # Keep envelope dispatch and the set of emitted field tables in sync.
 for kind in roots:

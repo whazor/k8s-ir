@@ -12,9 +12,10 @@ api = Client()
 base = "/apis/rbac.authorization.k8s.io/v1"
 scoped = base + "/namespaces/default"
 path = "/api/v1/namespaces/default/configmaps"
-api(path, expected=401)
-api(path, token="unknown", expected=401)
-api(path, token=reader, expected=403)
+for token, code, reason in [(None, 401, "Unauthorized"), ("unknown", 401, "Unauthorized"), (reader, 403, "Forbidden")]:
+    status = json.loads(api(path, token=token, expected=code))
+    assert status["kind"] == "Status" and status["apiVersion"] == "v1" and status["status"] == "Failure"
+    assert status["code"] == code and status["reason"] == reason and status["message"], status
 api(path, "POST", {"metadata": {"name": "a"}}, 201, admin)
 role = {"metadata": {"name": "read"}, "rules": [
     {"verbs": ["get", "list"], "apiGroups": [""], "resources": ["configmaps"], "resourceNames": ["a"]}]}

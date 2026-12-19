@@ -17,7 +17,7 @@ SQL = ["//pkg/%s:sql" % pkg for pkg in PACKAGES]
 OBJECTS = ["//cmd/server:object", "//pkg/protobuf:wire"] + [
     "//pkg/%s:objects" % pkg
     for pkg in PACKAGES
-] + [":sql_data", ":data", "//pkg/linux:wrappers"]
+] + [":sql_data", "//pkg/linux:wrappers"]
 
 genrule(
     name = "embedded",
@@ -44,9 +44,26 @@ filegroup(
     visibility = ["//tests/sqlite:__pkg__"],
 )
 
-ir_program(name = "optimized", modules = OBJECTS)
+ir_program(name = "optimized", modules = OBJECTS + [":data"])
 filegroup(name = "guest_ir", srcs = [":optimized_linked"], visibility = ["//website:__pkg__"])
 ir_listing(name = "optimized_ir", module = ":optimized")
+
+# Use distribution paths in the package, preserving the Nix paths for local builds.
+genrule(
+    name = "deb_embedded",
+    srcs = ["//build:embed.py", "//pkg/network:connect4"],
+    outs = ["deb_embedded.ll"],
+    cmd = PYTHON + "/bin/python3 $(location //build:embed.py) /usr/bin/crun /usr/sbin/ip $(location //pkg/network:connect4) > $@",
+    tags = ["manual", "no-remote"],
+)
+ir_object(name = "deb_data", src = ":deb_embedded")
+ir_program(name = "deb_optimized", modules = OBJECTS + [":deb_data"])
+filegroup(
+    name = "deb_ir",
+    srcs = [":deb_optimized"],
+    visibility = ["//packaging:__pkg__"],
+)
+exports_files(["LICENSE", "LICENSES/GPL-2.0-only.txt"], visibility = ["//packaging:__pkg__"])
 
 genrule(
     name = "server",
