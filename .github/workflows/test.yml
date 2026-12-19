@@ -29,20 +29,19 @@ jobs:
           echo '37c6c243a5a0d2cb6a16a74012c108c47ae9eb5c0455251881e66e7f393a4ce1  bazel' | sha256sum -c -
           chmod +x bazel
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
-      - name: Test the API, workloads, networking and GitOps
-        run: |
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          trap 'sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1' EXIT
-          bazel test --jobs=2 --test_output=errors //:smoke //:access //tests/api:controller_api \
-            //:workloads //tests/network:rootless //tests/network:catalog_root //:gitops
-      - name: Build Debian package and test signed APT installation
+      - name: Run Bazel tests and build the Debian package
         id: package
         run: |
           version=$(cat packaging/version)
-          bazel build --jobs=2 --define DEB_VERSION="$version" //packaging:apt
-          bash packaging/test.sh
-          cd bazel-bin/packaging/apt
-          echo "path=$PWD/k8s-ir_${version}_amd64.deb" >> "$GITHUB_OUTPUT"
+          original=$(sysctl -n kernel.apparmor_restrict_unprivileged_userns)
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          trap 'sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns="$original"' EXIT
+          bazel test --jobs=2 --test_output=errors --define DEB_VERSION="$version" \
+            //:smoke //:access //tests/api:controller_api //:workloads //tests/network:rootless \
+            //tests/network:catalog_root //:gitops //packaging:apt
+          echo "path=$PWD/bazel-bin/packaging/apt/k8s-ir_${version}_amd64.deb" >> "$GITHUB_OUTPUT"
+      - name: Verify signed APT installation on Ubuntu
+        run: bash packaging/test.sh
       - uses: ./
         with:
           package: ${{ steps.package.outputs.path }}
