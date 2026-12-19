@@ -1,7 +1,8 @@
-load("@tools//:paths.bzl", "BPF_CLANG", "CLANG", "EVENT", "EVENT_DEV", "LLVM", "PQ", "PQ_DEV")
+load("@tools//:paths.bzl", "BPF_CLANG", "CLANG", "EVENT", "EVENT_DEV", "LLVM", "PQ", "PQ_DEV", "TEST_PATH")
 load("@docs_tools//:tools.bzl", "PYTHON")
 load("@guest_tools//:tools.bzl", "HTTPD")
 load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("//docs:site.bzl", "docs_site")
 
 docs_site(
@@ -25,6 +26,16 @@ genrule(
     cmd = PYTHON + " $(location guest.py) $(location //:guest_ir) $(location @guest_tools//:manifest.json) " +
           LLVM + "/bin " + BPF_CLANG + "/bin/clang $(location @guest_kubectl//file) $@",
     tags = ["no-remote"],
+)
+
+sh_test(
+    name = "cache",
+    srcs = ["//docs:run.sh"],
+    args = [PYTHON, "$(location check_cache.py)", "$(location :website)"],
+    data = [":website", "check_cache.py"],
+    env = {"PATH": TEST_PATH},
+    tags = ["no-remote-exec"],
+    size = "small",
 )
 
 genrule(

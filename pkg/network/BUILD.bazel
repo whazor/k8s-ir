@@ -10,7 +10,7 @@ genrule(
     srcs = ["kernel.c", "connect4.ll", "//pkg/policy:wire.h"],
     outs = ["connect4.bpf.o"],
     cmd = """
-        {cc}/bin/clang -O2 -g -target bpfel -I. -I{uapi}/include -I{bpf}/include -emit-llvm -c $(location kernel.c) -o $@.bc
+        {cc}/bin/clang -O2 -g -fdebug-compilation-dir=. -target bpfel -I. -I{uapi}/include -I{bpf}/include -emit-llvm -c $(location kernel.c) -o $@.bc
         {llvm}/bin/llvm-link $@.bc $(location connect4.ll) -o $@.linked
         {llvm}/bin/opt -passes='default<O2>,verify' $@.linked -o $@.opt
         {llvm}/bin/llc -march=bpfel -mcpu=v3 -filetype=obj $@.opt -o $@

@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>$title · k8s-ir</title>
   <link rel="stylesheet" href="docs/assets/highlight.css">
+  $fixture_css
   <script defer src="docs/assets/codemirror.js"></script>
   <script defer src="docs/assets/highlight.js"></script>
   <link rel="icon" href="docs/assets/logo.svg">
@@ -13,6 +14,13 @@
     :root { --ink: #191a1c; --accent: #c74000; --line: #e6e7ea; --paper: #fff; --text: #414248 }
     @media (prefers-color-scheme: dark) {
       :root { --ink: #f6f6f5; --accent: #ff8b4e; --line: #343539; --paper: #161719; --text: #d3d4d7 }
+    }
+    .fixture-graph, .fixture-source {
+      --mono: ui-monospace, "SFMono-Regular", Consolas, monospace;
+      --body: var(--text); --muted: #60636b; --wash: #f6f7f8; --orange: #fa5409; --tint: #fff1e9;
+    }
+    @media (prefers-color-scheme: dark) {
+      .fixture-graph, .fixture-source { --muted: #b3b4ba; --wash: #212226; --orange: #ff7028; --tint: #382419 }
     }
     body { margin: auto; max-width: 720px; padding: 0 6vw 10vh; background: var(--paper); color: var(--text); font: 17px/1.7 Inter, sans-serif }
     nav { display: flex; align-items: center; gap: clamp(10px, 3vw, 21px); padding: 24px 0; border-bottom: 1px solid var(--line); font-size: 15px }

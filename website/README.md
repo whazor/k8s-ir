@@ -111,6 +111,14 @@ disk. The tmpfs figure covers writable runtime files in `/tmp`. The
 read-only tools image is excluded from writable volume usage.
 Guest memory excludes host-side browser caches and WebAssembly overhead.
 
+## Browser caching
+
+Bazel fingerprints the final bytes of each static dependency using SHA-256.
+The two circular Unkernel imports share a hashed directory. nginx gives
+these URLs a one-year immutable lifetime. HTML, Markdown and license
+URLs stay stable and revalidate on each visit. Run `bazel test //website:cache`
+to check the generated URLs, imports and file hashes.
+
 ## Deploy
 
 From a clean checkout, build the static directory and send just the site and

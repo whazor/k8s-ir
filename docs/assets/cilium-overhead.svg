@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="452" viewBox="0 0 960 452" role="img" aria-labelledby="title desc">
+  <title id="title">Whole-VM CPU and memory with HTTP policy enabled</title>
+  <desc id="desc">k8s-ir and Cilium on K3s respectively. Idle CPU 1.4 and 90.7 mCPU. At 100 requests per second, 99.9 and 195.2 mCPU. Idle memory 289 and 1,087 MiB. At 100 requests per second, 284 and 1,088 MiB.</desc>
+  <defs>
+    <linearGradient id="orange">
+      <stop stop-color="#fc520e"/>
+      <stop offset="1" stop-color="#ffab61"/>
+    </linearGradient>
+    <pattern id="ticks" width="8" height="24" patternUnits="userSpaceOnUse">
+      <rect width="1.5" height="24" fill="#161719"/>
+    </pattern>
+    <g id="track">
+      <rect width="400" height="24" fill="#303136"/>
+      <rect width="400" height="24" fill="url(#ticks)"/>
+    </g>
+  </defs>
+  <rect width="960" height="452" rx="18" fill="#161719"/>
+  <g font-family="Inter,Arial,sans-serif" fill="#f6f6f5" font-size="24">
+    <g font-weight="700" font-size="28">
+      <text x="40" y="54" fill="#ff8b4e">k8s-ir (eBPF)</text>
+      <text x="920" y="54" text-anchor="end">Cilium on K3s</text>
+    </g>
+    <path d="M40 77H920 M40 261H920" stroke="#393a40"/>
+    <g transform="translate(0 114)">
+      <text x="480" y="22" text-anchor="middle" font-weight="600">Idle</text>
+      <text x="386" text-anchor="end" fill="#ff995f">1.4 mCPU</text>
+      <text x="574" fill="#dddfe6">90.7 mCPU</text>
+      <g transform="translate(386 12) scale(-0.865 1)">
+        <use href="#track"/>
+        <rect width="2.902" height="24" fill="url(#orange)"/>
+        <rect width="2.902" height="24" fill="url(#ticks)"/>
+      </g>
+      <g transform="translate(574 12) scale(0.865 1)">
+        <use href="#track"/>
+        <rect width="185.915" height="24" fill="#a5a9b5"/>
+        <rect width="185.915" height="24" fill="url(#ticks)"/>
+      </g>
+    </g>
+    <g transform="translate(0 195)">
+      <text x="480" y="22" text-anchor="middle" font-weight="600">100 req/s</text>
+      <text x="386" text-anchor="end" fill="#ff995f">99.9 mCPU</text>
+      <text x="574" fill="#dddfe6">195.2 mCPU</text>
+      <g transform="translate(386 12) scale(-0.865 1)">
+        <use href="#track"/>
+        <rect width="204.695" height="24" fill="url(#orange)"/>
+        <rect width="204.695" height="24" fill="url(#ticks)"/>
+      </g>
+      <g transform="translate(574 12) scale(0.865 1)">
+        <use href="#track"/>
+        <rect width="400.000" height="24" fill="#a5a9b5"/>
+        <rect width="400.000" height="24" fill="url(#ticks)"/>
+      </g>
+    </g>
+    <g transform="translate(0 299)">
+      <text x="480" y="22" text-anchor="middle" font-weight="600">Idle</text>
+      <text x="386" text-anchor="end" fill="#ff995f">289 MiB</text>
+      <text x="574" fill="#dddfe6">1,087 MiB</text>
+      <g transform="translate(386 12) scale(-0.865 1)">
+        <use href="#track"/>
+        <rect width="106.313" height="24" fill="url(#orange)"/>
+        <rect width="106.313" height="24" fill="url(#ticks)"/>
+      </g>
+      <g transform="translate(574 12) scale(0.865 1)">
+        <use href="#track"/>
+        <rect width="399.802" height="24" fill="#a5a9b5"/>
+        <rect width="399.802" height="24" fill="url(#ticks)"/>
+      </g>
+    </g>
+    <g transform="translate(0 380)">
+      <text x="480" y="22" text-anchor="middle" font-weight="600">100 req/s</text>
+      <text x="386" text-anchor="end" fill="#ff995f">284 MiB</text>
+      <text x="574" fill="#dddfe6">1,088 MiB</text>
+      <g transform="translate(386 12) scale(-0.865 1)">
+        <use href="#track"/>
+        <rect width="104.366" height="24" fill="url(#orange)"/>
+        <rect width="104.366" height="24" fill="url(#ticks)"/>
+      </g>
+      <g transform="translate(574 12) scale(0.865 1)">
+        <use href="#track"/>
+        <rect width="400.000" height="24" fill="#a5a9b5"/>
+        <rect width="400.000" height="24" fill="url(#ticks)"/>
+      </g>
+    </g>
+  </g>
+</svg>
