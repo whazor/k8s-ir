@@ -47,8 +47,8 @@ See [docs/README.md](docs/README.md) to add a guide or build the static site.
 
 ## Run in GitHub Actions
 
-Use a disposable Ubuntu amd64 runner. The Action installs the matching
-[Debian release](https://github.com/whazor/k8s-ir/releases), prepares the
+Use a disposable Ubuntu amd64 runner. The Action downloads the matching
+[release](https://github.com/whazor/k8s-ir/releases), prepares the
 catalog, starts the server and exports `KUBECONFIG` for later steps. It
 stops the server and removes the private cluster directory after the job.
 
@@ -57,7 +57,7 @@ jobs:
   integration:
     runs-on: ubuntu-24.04
     steps:
-      - uses: whazor/k8s-ir@v0.1.1
+      - uses: whazor/k8s-ir@v0.1.2
         with:
           image: registry.k8s.io/e2e-test-images/busybox:1.37.0-1
       - run: |
@@ -66,14 +66,18 @@ jobs:
 ```
 
 Omit `image` to prepare all pinned test images. The outputs are `url`,
-`kubeconfig` and `images`. The Action needs passwordless sudo for APT.
+`kubeconfig` and `images`. For the fastest setup, specify the single
+image your test uses.
+When the release includes a bundled archive and the runner has the runtime
+dependencies, the Action unpacks it in the job directory. Older releases
+and runners missing dependencies use APT and need passwordless sudo.
 On GitHub-hosted runners it temporarily sets
 `kernel.apparmor_restrict_unprivileged_userns=0` if needed and restores it
 after the job. Self-hosted runners must already permit user namespaces.
 Use only trusted workloads. The loopback API allows anonymous requests.
 
 For other CI systems, install the [amd64 package](packaging/) with
-`sudo apt-get install ./k8s-ir_0.1.1_amd64.deb` and run the following
+`sudo apt-get install ./k8s-ir_0.1.2_amd64.deb` and run the following
 as one user.
 
 ```bash

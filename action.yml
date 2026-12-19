@@ -5,7 +5,7 @@ inputs:
     description: Prepare only this exact registry.k8s.io reference. By default prepare the complete test catalog.
     required: false
   package:
-    description: Local .deb for testing. By default install the matching GitHub Release.
+    description: Local .tar.gz or .deb for testing. Defaults to the matching GitHub Release.
     required: false
 outputs:
   url:

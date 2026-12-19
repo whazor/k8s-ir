@@ -39,17 +39,23 @@ jobs:
           bazel test --jobs=2 --test_output=errors --define DEB_VERSION="$version" \
             //:smoke //:access //tests/api:controller_api //:workloads //tests/network:rootless \
             //tests/network:catalog_root //:gitops //packaging:apt
-          echo "path=$PWD/bazel-bin/packaging/apt/k8s-ir_${version}_amd64.deb" >> "$GITHUB_OUTPUT"
+          bash packaging/action.sh "$RUNNER_TEMP/release"
+          echo "path=$RUNNER_TEMP/release/k8s-ir_${version}_amd64.tar.gz" >> "$GITHUB_OUTPUT"
       - name: Verify signed APT installation on Ubuntu
         run: bash packaging/test.sh
       - uses: ./
         with:
           package: ${{ steps.package.outputs.path }}
           image: registry.k8s.io/e2e-test-images/busybox:1.37.0-1
-      - name: Verify the installed Action with kubectl
+      - name: Verify the bundled Action with kubectl
         run: |
           kubectl create deployment canary --image=registry.k8s.io/e2e-test-images/busybox:1.37.0-1 -- sleep 60
           kubectl wait --for=condition=Ready pod -l app=canary --timeout=45s
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: ${{ runner.temp }}/release/
+          if-no-files-found: error
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: apt

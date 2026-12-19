@@ -1,6 +1,7 @@
 #!/usr/bin/python3 -I
 """Download the pinned catalog or one exact reference and verify each blob before unpacking."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 from pathlib import Path
@@ -9,7 +10,7 @@ import sys
 import tempfile
 from urllib.request import urlopen
 
-lib = Path("/usr/lib/k8s-ir")
+lib = Path(__file__).resolve().parents[1] / "lib/k8s-ir"
 sys.path.insert(0, str(lib))
 from prepare import prepare
 
@@ -21,7 +22,18 @@ args = parser.parse_args()
 if args.directory.exists():
     parser.error("Choose a new catalog directory")
 
+
+def download(item):
+    path, url = item
+    with urlopen(url, timeout=90) as stream, path.open("xb") as target:
+        shutil.copyfileobj(stream, target)
+    with path.open("rb") as source:
+        if hashlib.file_digest(source, "sha256").hexdigest() != path.name:
+            raise SystemExit(f"Digest mismatch for {url}")
+
+
 with tempfile.TemporaryDirectory() as tmp:
+    downloads = {}
     index = Path(tmp) / "images.json"
     (index.parent / "blobs").mkdir()
     for ref, parts in images.items():
@@ -30,13 +42,8 @@ with tempfile.TemporaryDirectory() as tmp:
         registry, repo = ref.rsplit(":", 1)[0].split("/", 1)
         for blob in [parts["config"], *parts["layers"]]:
             path = index.parent / blob
-            if path.exists():
-                continue
-            url = f"https://{registry}/v2/{repo}/blobs/sha256:{path.name}"
-            with urlopen(url, timeout=90) as stream, path.open("xb") as target:
-                shutil.copyfileobj(stream, target)
-            with path.open("rb") as source:
-                if hashlib.file_digest(source, "sha256").hexdigest() != path.name:
-                    raise SystemExit(f"Digest mismatch for {url}")
+            downloads.setdefault(path, f"https://{registry}/v2/{repo}/blobs/sha256:{path.name}")
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        list(pool.map(download, downloads.items()))
     index.write_text(json.dumps(images))
     prepare(index, args.directory.absolute(), args.image)

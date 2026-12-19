@@ -10,19 +10,24 @@ JSON aggregates.
 ```bash
 bazel build --define DEB_VERSION="$(cat packaging/version)" //packaging:apt
 bash packaging/test.sh
+bash packaging/action.sh /tmp/k8s-ir-release
 ```
 
 The test uses a throwaway signing key and a clean Ubuntu container. It
 installs the package via APT, checks SQL and downloads a pinned BusyBox
-image. GitHub Actions also starts a Deployment using the installed package.
+image. The last command creates a new release directory. It extracts the
+Debian package and Ubuntu 24.04 libevent libraries into a relocatable
+archive, retaining their copyright files. GitHub Actions starts a Deployment
+using this archive.
 
 ## Release
 
 Update `packaging/version` before the release. Tag the tested commit with
-`v` followed by that version. Download the matching workflow's `apt`
-artifact and publish the .deb and `SHA256SUMS` from its directory on that
-GitHub Release. Generate the checksums with `sha256sum *.deb > SHA256SUMS`.
-The Action reads this version and verifies the download.
+`v` followed by that version. Download the matching workflow's `release`
+artifact and publish all three files (`.deb`, `.tar.gz` and `SHA256SUMS`) on
+that GitHub Release. The Action selects a package from the checksum file
+and verifies the download before extraction. Keep the separate `apt`
+artifact for signing the repository.
 
 ## Publish the flat repository
 
