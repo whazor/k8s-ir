@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>$title · k8s-ir</title>
+  <link rel="icon" href="docs/assets/logo.svg">
+  <style>
+    @font-face { font-family: Inter; src: url(docs/assets/inter.woff2); font-weight: 100 900; font-display: swap }
+    :root { --ink: #191a1c; --accent: #c74000; --line: #e6e7ea; --paper: #fff; --text: #414248 }
+    @media (prefers-color-scheme: dark) {
+      :root { --ink: #f6f6f5; --accent: #ff8b4e; --line: #343539; --paper: #161719; --text: #d3d4d7 }
+    }
+    body { margin: auto; max-width: 720px; padding: 0 6vw 10vh; background: var(--paper); color: var(--text); font: 17px/1.7 Inter, sans-serif }
+    nav { display: flex; align-items: center; gap: clamp(10px, 3vw, 21px); padding: 24px 0; border-bottom: 1px solid var(--line); font-size: 15px }
+    nav a { color: var(--ink); text-decoration: none; font-weight: 550 }
+    nav a:first-child { display: flex; gap: 8px; align-items: center; margin-right: auto; font-size: 20px; font-weight: 750; letter-spacing: -.04em }
+    a { color: var(--accent); text-underline-offset: .2em; overflow-wrap: anywhere }
+    a:hover { text-decoration: underline }
+    h1,h2,h3 { color: var(--ink); line-height: 1.14; letter-spacing: -.035em; margin: 1.8em 0 .65em; text-wrap: balance }
+    h1 { font-size: clamp(2.2rem, 6vw, 3.5rem); letter-spacing: -.055em; margin: 1.2em 0 .45em }
+    h1 + p { font-size: 1.12em }
+    h2,h3 { font-size: 1.45em }
+    ul,ol { padding-left: 1.35em }
+    li { margin: .4em 0; padding-left: .25em }
+    li::marker { color: var(--accent); font-weight: 600 }
+    img { max-width: 100% }
+    pre,table { display: block; overflow: auto }
+    pre { padding: 1em; background: var(--line); border-radius: 8px }
+    th,td { padding: .4em .8em; border-bottom: 1px solid var(--line) }
+  </style>
+</head>
+<body>
+  <nav>
+    <a href="./"><img src="docs/assets/logo.svg" alt="" width="32" height="32">k8s-ir</a>
+    <a href="try.html" style="color:var(--accent)">Try it</a>
+    <a href="docs/">Docs</a>
+    <a href="https://github.com/whazor/k8s-ir">GitHub</a>
+  </nav>
+  <main>$article</main>
+</body>
+</html>

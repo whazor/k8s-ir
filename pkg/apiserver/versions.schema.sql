@@ -71,6 +71,7 @@ CREATE TEMP VIEW aggregated_documents AS
   SELECT g,v,json_group_array(json_object(
     'resource',r.name,'responseKind',json_object('group',g,'version',v,'kind',r.doc->>'$.kind'),
     'scope',iif(r.doc->>'$.namespaced','Namespaced','Cluster'),
+    'shortNames',json(r.doc->'$.shortNames'),
     'singularResource',coalesce((SELECT o.doc->>'$.spec.names.singular' FROM objects o
       WHERE o.resource='customresourcedefinitions' AND o.name=r.name||'.'||g),lower(r.doc->>'$.kind')),
     'verbs',json(r.doc->'$.verbs'),
@@ -110,6 +111,16 @@ CREATE TEMP TRIGGER publish_versions AFTER INSERT ON refresh_discovery BEGIN
   json_object('kind','APIResourceList','apiVersion','v1','groupVersion',version,
   'resources',json_group_array(json_object('name',iif(instr(resource,'.'),substr(resource,1,instr(resource,'.')-1),resource),
   'kind',kind,'namespaced',json(iif(scoped,'true','false')),
+  'shortNames',json(CASE resource
+    WHEN 'namespaces' THEN '["ns"]' WHEN 'nodes' THEN '["no"]'
+    WHEN 'pods' THEN '["po"]' WHEN 'services' THEN '["svc"]'
+    WHEN 'configmaps' THEN '["cm"]' WHEN 'serviceaccounts' THEN '["sa"]'
+    WHEN 'deployments' THEN '["deploy"]' WHEN 'replicasets' THEN '["rs"]'
+    WHEN 'statefulsets' THEN '["sts"]' WHEN 'daemonsets' THEN '["ds"]'
+    WHEN 'persistentvolumes' THEN '["pv"]' WHEN 'persistentvolumeclaims' THEN '["pvc"]'
+    WHEN 'events' THEN '["ev"]' WHEN 'networkpolicies' THEN '["netpol"]'
+    WHEN 'ingresses' THEN '["ing"]' WHEN 'customresourcedefinitions' THEN '["crd","crds"]'
+    ELSE '[]' END),
   'verbs',json(CASE
   WHEN instr(resource,'/') THEN '["get","patch","update"]'
   WHEN resource IN ('tokenreviews','selfsubjectaccessreviews') THEN '["create"]'

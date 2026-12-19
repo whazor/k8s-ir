@@ -2,6 +2,8 @@ load("//build:sqlite.bzl", "sqlite_program")
 load("//build:ir.bzl", "ir_object", "ir_program", "ir_listing")
 load("@tools//:paths.bzl", "BPF", "JANSSON", "IP", "CLANG", "CRUN", "EVENT", "EVENT_SSL", "PYTHON", "SQLITE", "SSL", "TEST_PATH")
 
+exports_files(["BLOG.md"], visibility = ["//website:__pkg__"])
+
 filegroup(
     name = "bazel_files",
     srcs = [".bazelversion", "BUILD.bazel", "MODULE.bazel"],
@@ -43,6 +45,7 @@ filegroup(
 )
 
 ir_program(name = "optimized", modules = OBJECTS)
+filegroup(name = "guest_ir", srcs = [":optimized_linked"], visibility = ["//website:__pkg__"])
 ir_listing(name = "optimized_ir", module = ":optimized")
 
 genrule(

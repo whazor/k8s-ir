@@ -146,3 +146,28 @@ http_archive(
     strip_prefix = "linux-amd64",
     build_file_content = 'exports_files(["helm"])',
 )
+
+# Browser-only Linux guest and its ARM64 userspace libraries.
+http_file(
+    name = "unkernel",
+    urls = ["https://registry.npmjs.org/unkernel/-/unkernel-0.3.0-261211-8c60aa6.tgz"],
+    sha256 = "8171889657a74a951d824f1bc9ab8b0347b3f124aa313a3cf4f6acd64ec75a74",
+)
+guest_tools = use_repo_rule("//website:guest.bzl", "guest_tools")
+guest_tools(name = "guest_tools")
+
+http_file(
+    name = "guest_kubectl",
+    urls = ["https://dl.k8s.io/release/v1.34.1/bin/linux/arm64/kubectl"],
+    sha256 = "420e6110e3ba7ee5a3927b5af868d18df17aae36b720529ffa4e9e945aa95450",
+)
+http_file(
+    name = "xterm",
+    urls = ["https://registry.npmjs.org/@xterm/xterm/-/xterm-6.0.0.tgz"],
+    sha256 = "908e66e04af6c8dc6b00dd3b54de088e2e81e5ed866284fd6c2fb3c2d1c7a3f6",
+)
+http_file(
+    name = "xterm_fit",
+    urls = ["https://registry.npmjs.org/@xterm/addon-fit/-/addon-fit-0.11.0.tgz"],
+    sha256 = "26003b4517a132b64e4ff228fd88a5fda3fff5e606c76093f6dcff772e9ecec0",
+)

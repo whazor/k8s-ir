@@ -262,6 +262,7 @@ fail:
 
 @magic = private constant [4 x i8] c"k8s\00"
 @secret = private constant [7 x i8] c"Secret\00"
+@configmap = private constant [10 x i8] c"ConfigMap\00"
 @crd = private constant [25 x i8] c"CustomResourceDefinition\00"
 @delete = private constant [14 x i8] c"DeleteOptions\00"
 
@@ -320,11 +321,15 @@ choose:
   %other = or i1 %is_crd, %is_delete
   %sec = call i32 @c_strcmp(ptr %kind, ptr @secret)
   %is_secret = icmp eq i32 %sec, 0
-  %recognized = or i1 %other, %is_secret
+  %cm = call i32 @c_strcmp(ptr %kind, ptr @configmap)
+  %is_configmap = icmp eq i32 %cm, 0
+  %core = or i1 %is_secret, %is_configmap
+  %recognized = or i1 %other, %core
   br i1 %recognized, label %convert, label %discard
 convert:
   %fallback = select i1 %is_crd, ptr @pb_CustomResourceDefinition, ptr @pb_DeleteOptions
-  %schema = select i1 %is_secret, ptr @pb_Secret, ptr %fallback
+  %core_schema = select i1 %is_secret, ptr @pb_Secret, ptr @pb_ConfigMap
+  %schema = select i1 %core, ptr %core_schema, ptr %fallback
   %len = extractvalue %wire %r, 2
   %obj = call ptr @decode(ptr %schema, ptr %bytes, i64 %len, i32 0, ptr %budget)
   %parsed = icmp ne ptr %obj, null

@@ -28,7 +28,7 @@ for source in sys.argv[2:]:
 
 print(Path(sys.argv[1]).read_text())
 scalars = {"int32": 1, "int64": 1, "bool": 2, "string": 3, "bytes": 4, "double": 5}
-pending = ["Secret", "CustomResourceDefinition", "DeleteOptions", "TypeMeta"]
+pending = ["ConfigMap", "Secret", "CustomResourceDefinition", "DeleteOptions", "TypeMeta"]
 seen = set()
 while pending:
     name = pending.pop()

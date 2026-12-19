@@ -4,8 +4,11 @@ load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load(":site.bzl", "docs_site")
 
+exports_files(["run.sh"], visibility = ["//website:__pkg__"])
+
 docs_site(
     name = "docs",
+    visibility = ["//website:__pkg__"],
     builder = "generate.py",
     srcs = glob(["pages/*.md"]) + ["template.html"],
     assets = glob(["assets/*"]) + ["@docs_tools//:inter.woff2", "@docs_tools//:inter-license.txt"],

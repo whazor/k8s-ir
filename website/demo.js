@@ -1,0 +1,118 @@
+import {deploy, unpackGuest} from "./preview.js";
+import { startShell, monitor } from "./shell.js";
+const state = document.querySelector("#state");
+const output = document.querySelector("#output");
+const request = document.querySelector("#request");
+const run = document.querySelector("#run");
+const program = document.querySelector("#program");
+const maps = "/api/v1/namespaces/default/configmaps";
+const requests = [
+  ["GET", "/api/v1/nodes"],
+  ["GET", "/api/v1/namespaces"],
+  ["POST", maps, {apiVersion: "v1", kind: "ConfigMap", metadata: {name: "hello"}, data: {message: "Hello from k8s-ir!"}}],
+  ["GET", maps + "/hello"],
+  ["DELETE", maps + "/hello"],
+  ["GET", "/version"],
+];
+
+let vm;
+let running = false;
+document.querySelector("#restart").onclick = () => location.reload();
+window.addEventListener("pagehide", () => vm?.stop());
+window.addEventListener("pageshow", event => { if (event.persisted) location.reload(); });
+
+function status(message, ready = false) {
+  state.textContent = message;
+  state.classList.toggle("ready", ready);
+  request.disabled = run.disabled = program.disabled = !ready;
+}
+
+async function send() {
+  const [method, path, body] = requests[request.selectedIndex];
+  const response = await vm.fetch("http://127.0.0.1:8080" + path, {
+    method,
+    headers: body ? {"Content-Type": "application/json"} : {},
+    body: JSON.stringify(body),
+  });
+  const result = await response.text();
+  let formatted = result;
+  try { formatted = JSON.stringify(JSON.parse(result), null, 2); } catch {}
+  output.textContent = method + " " + path + " → " + response.status + "\n\n" + formatted;
+  output.scrollTop = 0;
+  if (response.ok && body) request.selectedIndex++;
+}
+
+async function boot() {
+  const {createKernel, serveWasiPrograms} = await import("./unkernel/web.mjs");
+  const download = fetch("./server.tgz").then(response => {
+    if (!response.ok) throw Error("Server download failed: " + response.status);
+    return response;
+  });
+  const kernel = createKernel({memoryMiB: 640, worker: true});
+  const [guest, response] = await Promise.all([kernel, download]).catch(error => {
+    kernel.then(guest => guest.stop(), () => {});
+    throw error;
+  });
+  vm = guest;
+  serveWasiPrograms(vm.vsock);
+  status("Loading guest…");
+  const bytes = response.body.pipeThrough(new DecompressionStream("gzip"));
+  const unpack = await vm.exec("/bin/sh", ["-c", unpackGuest], {
+    input: new Uint8Array(await new Response(bytes).arrayBuffer()),
+  });
+  if (unpack.exitCode !== 0) throw Error(unpack.stderr || "Cannot unpack server");
+  status("Starting k8s-ir…");
+  const server = await vm.spawn("/bin/sh", ["-c", "K8S_IR_IMAGES=/tmp/images LD_LIBRARY_PATH=/tmp exec /tmp/k8s-ir 8080"], {pty: false});
+  const errors = new Response(server.stderr).text();
+  const stdout = server.stdout.getReader();
+  const first = await stdout.read();
+  if (first.done) throw Error(await errors || "Server exited before readiness");
+  stdout.releaseLock();
+  server.stdout.pipeTo(new WritableStream()).catch(() => {});
+  server.ended.then(async () => {
+    running = false;
+    status("Server stopped");
+    output.textContent = await errors || "Restart to create a fresh cluster.";
+  });
+  running = true;
+  deploy(vm);
+  monitor(vm).catch(error => console.warn("Guest metrics unavailable", error));
+  await startShell(vm);
+  await send();
+  if (!running) return;
+  status("Cluster ready", true);
+}
+
+async function action(label, work) {
+  status(label);
+  try { await work(); }
+  catch (error) { output.textContent = error.message; }
+  finally { if (running) status("Cluster ready", true); }
+}
+
+document.querySelector("form").onsubmit = event => {
+  event.preventDefault();
+  action("Sending request…", send);
+};
+
+program.onchange = () => {
+  const file = program.files[0];
+  if (!file) return;
+  program.value = "";
+  action("Running WASI…", async () => {
+    const input = new Uint8Array(await file.arrayBuffer());
+    if (!WebAssembly.validate(input)) throw Error("Choose a valid WebAssembly module.");
+    const result = await vm.exec("/bin/sh", ["-c",
+      "cd /tmp && rm -f program.wasm && cat > program.wasm && chmod +x program.wasm && exec ./program.wasm"
+    ], {input, signal: AbortSignal.timeout(15000), maxBuffer: 1024 * 1024});
+    output.parentElement.open = true;
+    output.textContent = (result.stdout + result.stderr) + "\nExit: " + (result.exitCode ?? result.signal);
+  });
+};
+
+boot().catch(error => {
+  vm?.stop();
+  status("Startup failed");
+  document.querySelector("#terminal").textContent = error.message;
+  output.textContent = error.message;
+});

@@ -1,0 +1,27 @@
+load("@tools//:paths.bzl", "BPF_CLANG", "LLVM")
+load("@docs_tools//:tools.bzl", "PYTHON")
+load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
+load("//docs:site.bzl", "docs_site")
+
+docs_site(
+    name = "website",
+    builder = "generate.py",
+    srcs = ["//:BLOG.md", "template.html", "demo.js", "preview.js", "shell.js", "try.html"],
+    assets = ["//docs", ":guest", "@unkernel//file", "@xterm//file", "@xterm_fit//file"],
+)
+
+sh_binary(
+    name = "serve",
+    srcs = ["//docs:run.sh"],
+    args = [PYTHON, "-m", "http.server", "--bind", "127.0.0.1", "--directory", "$(location :website)"],
+    data = [":website"],
+)
+
+genrule(
+    name = "guest",
+    srcs = ["guest.py", "postgres.py", "workloads.c", "postgres.sh", "market.c", "market.html", "//:guest_ir", "@guest_tools//:manifest.json", "@guest_kubectl//file"],
+    outs = ["server.tgz"],
+    cmd = PYTHON + " $(location guest.py) $(location //:guest_ir) $(location @guest_tools//:manifest.json) " +
+          LLVM + "/bin " + BPF_CLANG + "/bin/clang $(location @guest_kubectl//file) $@",
+    tags = ["no-remote"],
+)

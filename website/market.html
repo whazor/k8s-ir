@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; form-action 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>Market list</title>
+<style>
+* { box-sizing:border-box }
+body { margin:0; padding:clamp(18px,7vw,34px); font:16px/1.5 system-ui,sans-serif; color:#204436; background:#f5f4ed }
+header { display:flex; align-items:center; justify-content:space-between; margin-bottom:22px }
+h1 { margin:0; font: bold clamp(28px,8vw,40px)/1.1 Georgia,serif; letter-spacing:-.05em }
+p { margin:5px 0 0; font-size:14px; color:#5f7268 }
+form { display:flex; gap:8px; margin-bottom:15px }
+input,button { font:inherit; border:0; color:inherit }
+input[type=text] { padding:11px 14px; border-radius:12px; min-width:0; flex:1; background:white; box-shadow:inset 0 0 0 1px #e1e2d7 }
+button,label,input[type=checkbox] { cursor:pointer }
+button { background:transparent; padding:4px 10px; font-size:21px; color:#62786e }
+form button { border-radius:12px; padding:0 18px; font-size:15px; background:#205840; color:white; font-weight:600 }
+button:hover { color:#d45321 }
+form button:hover { color:white; background:#113d2c }
+ul { padding:0; margin:0; list-style:none }
+li,label { display:flex; align-items:center }
+li { padding:8px 0; border-bottom:1px solid #dfe1d5 }
+label { gap:12px; flex:1; overflow-wrap:anywhere; min-width:0 }
+input[type=checkbox] { margin:0; width:20px; height:20px; accent-color:#287052; flex-shrink:0 }
+label:has(:checked) { color:#708278; text-decoration:line-through }
+#message { color:#9d3e1b }
+</style>
+<header>
+  <div><h1>Market list</h1><p id="count" aria-live="polite"></p></div>
+  <svg width="86" height="78" viewBox="0 0 96 88" aria-hidden="true">
+    <path d="M56 33Q26 34 22 5Q47 5 56 33" fill="#225c42"/>
+    <path d="M55 32Q53 5 88 8Q79 28 55 32" fill="#65934d"/>
+    <circle cx="56" cy="52" r="30" fill="#f57b32"/>
+    <path d="M49 31Q56 28 63 31M56 31Q54 22 57 16" stroke="#234d32" stroke-width="3" stroke-linecap="round" fill="none"/>
+    <path d="M8 41a30 30 0 0 0 57 18Z" fill="#e24f26"/>
+    <path d="M10 42a28 28 0 0 0 53 16Z" fill="#ffefb5"/>
+    <path d="M14 43a24 24 0 0 0 45 14Z" fill="#ffad39"/>
+    <path d="M36 50L17 59M36 50L29 72M36 50L48 71" stroke="#ffefb5" stroke-width="2.5"/>
+  </svg>
+</header>
+<form><input type="text" required maxlength="100" placeholder="Add an item" aria-label="Item"><button>Add</button></form>
+<p id="message" role="alert"></p>
+<ul></ul>
+<script>
+const list = document.querySelector("ul");
+const form = document.querySelector("form");
+const field = form.querySelector("input");
+let port;
+function send(path, value) { port.postMessage({path, value}); }
+form.onsubmit = event => {
+  event.preventDefault();
+  if (field.value.trim()) send("/add", field.value.trim());
+  field.value = "";
+  field.focus();
+};
+window.addEventListener("message", event => {
+  if (event.source !== parent || event.data !== "connect" || port) return;
+  port = event.ports[0];
+  port.onmessage = ({data}) => {
+    document.querySelector("#message").textContent = data.error || "";
+    if (data.error) return;
+    const remaining = data.items.filter(item => !item.done).length;
+    document.querySelector("#count").textContent = remaining ? remaining + (remaining === 1 ? " item left" : " items left") : "All done!";
+    list.replaceChildren();
+    for (const {id,item,done} of data.items) {
+      const row = document.createElement("li");
+      const label = document.createElement("label");
+      const check = document.createElement("input");
+      check.type = "checkbox";
+      check.checked = done;
+      check.onchange = () => send("/toggle", id);
+      label.append(check, item);
+      const remove = document.createElement("button");
+      remove.textContent = "×";
+      remove.setAttribute("aria-label", "Remove " + item);
+      remove.onclick = () => send("/remove", id);
+      row.append(label, remove);
+      list.append(row);
+    }
+  };
+  send("/items");
+});
+</script>
+</html>

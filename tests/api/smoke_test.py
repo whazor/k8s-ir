@@ -16,6 +16,10 @@ def smoke(url, api):
         return subprocess.check_output([kubectl, "--server", url, *args], text=True)
 
     assert "local" in cli("get", "nodes", "-o", "name")
+    assert "namespace/default" in cli("get", "ns", "-o", "name")
+    cli("create", "configmap", "shell-check", "--from-literal=value=hello")
+    assert cli("get", "cm", "shell-check", "-o", "jsonpath={.data.value}") == "hello"
+    cli("delete", "cm", "shell-check", "--wait=false")
     for path in ["/apis/unknown/v1/pods", "/api/v1/namespaces//pods",
                  "/api/v1/namespaces/default/pods/x/unhandled", "/api/v1/pods/foo/bar"]:
         api(path, expected=404)
@@ -63,6 +67,8 @@ def custom_resources(api):
     assert core["metadata"]["name"] == ""
     resources = {r["resource"]: r for r in core["versions"][0]["resources"]}
     assert resources["pods"]["scope"] == "Namespaced"
+    assert resources["pods"]["shortNames"] == ["po"]
+    assert next(r for r in api("/api/v1")["resources"] if r["name"] == "configmaps")["shortNames"] == ["cm"]
     assert any(sub["subresource"] == "status" for sub in resources["pods"]["subresources"])
     definitions = "/apis/apiextensions.k8s.io/v1/customresourcedefinitions"
     for bad in (b"k8s\0\x0a\x7fxx", b"k8s\0" + b"\x80" * 11, b"k8s\0\x0a\0\x12\0"):
