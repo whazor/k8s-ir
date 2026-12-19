@@ -32,7 +32,7 @@ ir_object(name = "data", src = ":embedded")
 sqlite_program(
     name = "sqlite",
     srcs = SQL,
-    statements = ["credentials", "identities", "policies", "input", "lookup_env", "probe_result", "result", "subscribe_sql"],
+    statements = ["credentials", "identities", "policies", "input", "lookup_env", "probe_result", "pod_table", "result", "subscribe_sql"],
     scripts = ["dispatch", "read_dispatch", "expire", "probe_due", "publish", "running", "set_step"],
 )
 

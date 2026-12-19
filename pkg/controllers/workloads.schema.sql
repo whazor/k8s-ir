@@ -232,7 +232,10 @@ CREATE TEMP VIEW managed_replicas AS
  SELECT o.parent,c.child,c.doc FROM owned o JOIN children c ON c.parent=o.child;
 CREATE TEMP VIEW replica_progress AS
  WITH totals AS (
-  SELECT p.resource,p.ns,p.name,p.uid,p.desired,coalesce(p.doc->>'$.metadata.generation',1) AS generation,
+  SELECT p.resource,p.ns,p.name,p.uid,
+   -- Deployments own one ReplicaSet, but availability counts its Pods.
+   CASE WHEN p.resource='deployments' THEN coalesce(p.doc->>'$.spec.replicas',1) ELSE p.desired END AS desired,
+   coalesce(p.doc->>'$.metadata.generation',1) AS generation,
    count(c.child) AS replicas,p.doc->'$.status' AS previous,
    count(*) FILTER (WHERE c.child IN (SELECT child FROM owned WHERE parent=p.uid AND template=p.template)) AS updated,
    count(*) FILTER (WHERE c.doc->>'$.status.phase'='Running'

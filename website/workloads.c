@@ -1,4 +1,4 @@
-// Browser-only launcher. The two bundled programs share the disposable guest.
+// Browser-only launcher. The two bundled programs share the guest.
 // Keep the regular k8s-ir scheduler, log descriptors, pid watcher and probes.
 #include <sqlite3.h>
 #include <stdbool.h>
@@ -21,13 +21,26 @@ bool network_sync(sqlite3 *db, void *base) {
     return sqlite3_exec(db, "INSERT INTO connected VALUES(1)", NULL, NULL, NULL) == SQLITE_OK;
 }
 
+// The disk is already visible at the same path in the guest. Only start
+// PostgreSQL when the runtime resolved its writable PVC to that directory.
+static bool has_database_volume(sqlite3_context *ctx, sqlite3_value *spec) {
+    sqlite3_stmt *stmt = NULL;
+    const char *sql = "SELECT 1 FROM json_each(?1,'$.mounts') "
+        "WHERE value->>'$.destination'='/data/postgres' AND value->>'$.source'='/data/postgres' "
+        "AND value->>'$.options[1]'='rw'";
+    bool ok = sqlite3_prepare_v2(sqlite3_context_db_handle(ctx), sql, -1, &stmt, NULL) == SQLITE_OK
+        && sqlite3_bind_value(stmt, 1, spec) == SQLITE_OK && sqlite3_step(stmt) == SQLITE_ROW;
+    sqlite3_finalize(stmt);
+    return ok;
+}
+
 void launch(sqlite3_context *ctx, int argc, sqlite3_value **args) {
     const char *image = (const char *)sqlite3_value_text(args[0]);
     const char *cid = (const char *)sqlite3_value_text(args[1]);
     int slot = sqlite3_value_int(args[2]), log = sqlite3_value_int(args[4]);
     bool pg = image && !strcmp(image, "demo/postgres:17");
     if (!image || (!pg && strcmp(image, "demo/market:1")) ||
-        slot < 2 || slot > 254 || !cid || log < 3) {
+        slot < 2 || slot > 254 || !cid || log < 3 || (pg && !has_database_volume(ctx, args[3]))) {
         sqlite3_result_int(ctx, 0);
         return;
     }

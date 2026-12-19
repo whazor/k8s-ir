@@ -1,6 +1,6 @@
 -- A new watch without a positive starting revision sees current matches once.
-SELECT s.id,json_object('type','ADDED','object',json(iif(s.metadata_only,
- json_object('apiVersion','meta.k8s.io/v1','kind','PartialObjectMetadata','metadata',json(o.doc->'$.metadata')),o.doc)))||char(10)
+SELECT s.id,json_object('type','ADDED','object',json(CASE WHEN s.print_pods THEN pod_table(o.doc) WHEN s.metadata_only THEN
+ json_object('apiVersion','meta.k8s.io/v1','kind','PartialObjectMetadata','metadata',json(o.doc->'$.metadata')) ELSE o.doc END))||char(10)
  FROM streams s JOIN objects o ON o.resource=s.resource
  WHERE s.cursor IS NULL AND (s.ns='' OR o.ns=s.ns) AND (s.wanted IS NULL OR s.wanted=o.name)
  AND (s.key IS NULL OR NOT EXISTS(

@@ -152,8 +152,9 @@ CREATE TEMP VIEW resource_env AS
 
 -- Only the operator's catalog can supply a restored directory. Consume
 -- each mapping once so a new claim with a reused name starts empty.
-CREATE TEMP TABLE restored_claims(claim PRIMARY KEY, source UNIQUE);
-CREATE TEMP TRIGGER load_restored AFTER INSERT ON images WHEN new.reference='@claims' BEGIN
- INSERT INTO restored_claims SELECT key,value FROM json_each(new.image);
+CREATE TEMP TABLE restored_claims(claim PRIMARY KEY, source UNIQUE, class);
+CREATE TEMP TRIGGER load_restored AFTER INSERT ON images WHEN new.reference IN ('@claims','@browserClaims') BEGIN
+ INSERT INTO restored_claims SELECT key,value,iif(new.reference='@browserClaims','k8s-ir-browser','k8s-ir-local')
+ FROM json_each(new.image);
  DELETE FROM images WHERE reference=new.reference;
 END;

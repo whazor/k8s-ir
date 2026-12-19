@@ -10,8 +10,6 @@
 static PGconn *db;
 
 static int connect_db(void) {
-    if (db && PQstatus(db) == CONNECTION_OK) return 1;
-    PQfinish(db);
     db = PQconnectdb("host=127.0.0.1 dbname=postgres user=postgres sslmode=disable connect_timeout=2");
     if (PQstatus(db) != CONNECTION_OK) return 0;
     PGresult *r = PQexec(db, "SELECT to_regclass('groceries')");
@@ -76,10 +74,11 @@ static void handle(struct evhttp_request *req, void *unused) {
     goto reply;
 offline:
     status = 503;
-    PQfinish(db);
-    db = NULL;
 reply:
     PQclear(r);
+    // Let PostgreSQL finish a smart shutdown between requests on rollout.
+    PQfinish(db);
+    db = NULL;
     evhttp_add_header(evhttp_request_get_output_headers(req), "Content-Type", mime);
     evhttp_send_reply(req, status, NULL, out);
     evbuffer_free(out);

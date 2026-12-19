@@ -10,16 +10,18 @@ END;
 -- Local scratch storage follows claim identity across Pod replacements.
 CREATE TEMP TABLE claim_dirs(uid PRIMARY KEY,source UNIQUE,retired DEFAULT 0);
 CREATE TEMP TRIGGER bind_local AFTER INSERT ON objects
- WHEN new.resource='persistentvolumeclaims' AND new.doc->>'$.spec.storageClassName'='k8s-ir-local'
+ WHEN new.resource='persistentvolumeclaims' AND (new.doc->>'$.spec.storageClassName'='k8s-ir-local'
+ OR (new.doc->>'$.spec.storageClassName'='k8s-ir-browser' AND EXISTS(
+   SELECT 1 FROM restored_claims WHERE claim=new.ns||'/'||new.name AND class='k8s-ir-browser')))
  AND coalesce(new.doc->>'$.spec.volumeMode','Filesystem')='Filesystem'
  AND coalesce(new.doc->>'$.spec.volumeName','')='' BEGIN
  INSERT INTO claim_dirs(uid,source) SELECT new.doc->>'$.metadata.uid',source
- FROM restored_claims WHERE claim=new.ns||'/'||new.name;
- DELETE FROM restored_claims WHERE claim=new.ns||'/'||new.name;
+ FROM restored_claims WHERE claim=new.ns||'/'||new.name AND class=new.doc->>'$.spec.storageClassName';
+ DELETE FROM restored_claims WHERE claim=new.ns||'/'||new.name AND class=new.doc->>'$.spec.storageClassName';
  INSERT INTO objects SELECT 'persistentvolumes','','pvc-'||uid,
    json_object('apiVersion','v1','kind','PersistentVolume','metadata',
      json_object('name','pvc-'||uid,'uid',uuid_v4(),'resourceVersion',new.doc->>'$.metadata.resourceVersion'),
-     'spec',json_object('storageClassName','k8s-ir-local','persistentVolumeReclaimPolicy','Delete',
+     'spec',json_object('storageClassName',new.doc->>'$.spec.storageClassName','persistentVolumeReclaimPolicy','Delete',
        'accessModes',new.doc->'$.spec.accessModes','capacity',new.doc->'$.spec.resources.requests',
        'claimRef',json_object('namespace',new.ns,'name',new.name,'uid',uid),
        'csi',json_object('driver','local.k8s-ir','volumeHandle',uid)),

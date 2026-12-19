@@ -1,4 +1,4 @@
-import {deploy, unpackGuest} from "./preview.js";
+import {watchPreview, unpackGuest} from "./preview.js";
 import { startShell, monitor } from "./shell.js";
 const state = document.querySelector("#state");
 const output = document.querySelector("#output");
@@ -48,12 +48,20 @@ async function boot() {
     if (!response.ok) throw Error("Server download failed: " + response.status);
     return response;
   });
-  const kernel = createKernel({memoryMiB: 640, worker: true});
+  const storage = document.querySelector("#storage");
+  const kernel = createKernel({
+    memoryMiB: 640, worker: true,
+    disks: [{kind: "data", template: "bundled", backend: "opfs", name: "k8s-ir-postgres"}],
+    onDiskError: () => { storage.textContent = "Volume error. Changes may not be saved."; },
+  });
   const [guest, response] = await Promise.all([kernel, download]).catch(error => {
     kernel.then(guest => guest.stop(), () => {});
     throw error;
   });
   vm = guest;
+  if (vm.disks[0]?.backend !== "opfs") {
+    storage.textContent = "Temporary volume. Close other demo tabs and restart to use browser storage.";
+  }
   serveWasiPrograms(vm.vsock);
   status("Loading guest…");
   const bytes = response.body.pipeThrough(new DecompressionStream("gzip"));
@@ -75,7 +83,8 @@ async function boot() {
     output.textContent = await errors || "Restart to create a fresh cluster.";
   });
   running = true;
-  deploy(vm);
+  status("Rolling out…");
+  watchPreview(vm);
   monitor(vm).catch(error => console.warn("Guest metrics unavailable", error));
   await startShell(vm);
   await send();

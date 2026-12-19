@@ -18,23 +18,56 @@ and struct layouts before enabling more of the native runtime.
 
 ## PostgreSQL and Market list
 
-The page submits two Pods to the guest API. PostgreSQL 17 initializes a
-fresh database on tmpfs. The Market list HTTP server connects with libpq.
+The guest runs two single-replica Deployments, `postgres` and `market`.
+The startup shell creates both from `/tmp/demo.json`, lists the Pods,
+follows each rollout and lists the Pods again. Typing takes over the
+shell and cancels any remaining commands. Restart replays the sequence.
+The bundled manifest uses `--validate=false` because kubectl cannot
+decode the guest's OpenAPI schema.
+
+PostgreSQL 17 stores its cluster on the `postgres` PVC. The guest catalog
+maps `default/postgres` to `/data/postgres` on Unkernel's dedicated 4 GiB
+sparse ext4 disk. Only claims supplied by the catalog bind through
+`k8s-ir-browser`. The browser launcher checks the resolved writable mount
+before starting PostgreSQL. The Market list HTTP server connects with libpq.
 Once both Pods are Ready, the page checks `/healthz` for a successful query
 against the groceries table and loads the app into a sandboxed iframe.
 The iframe uses a private message port to reach the guest app through
 `vm.fetch`. The VM has no external network backend. Database connections
-use trust authentication inside this disposable demo only.
+use trust authentication inside this demo only. Use sample data and
+trusted guest programs, since the shell can access the entire volume.
+
+Follow a fresh rollout in the shell.
+
+```sh
+kubectl rollout restart deploy/market
+kubectl get pods
+kubectl rollout status deploy/market --timeout=90s
+kubectl wait --for=condition=Ready pod --all --timeout=90s
+kubectl get pods -o wide
+```
 
 Add an item, check it off, and inspect the row from the shell.
 
 ```sh
-kubectl get pods
-kubectl logs postgres
+kubectl logs deploy/postgres
 psql -c 'SELECT item, done FROM groceries ORDER BY id'
 ```
 
-Reloading the page or pressing Restart discards the whole database.
+To check persistence, add an item, run the commands below, then reload
+the page and check that the item is still present.
+
+```sh
+kubectl get pvc postgres -o yaml
+kubectl rollout restart deploy/postgres
+kubectl rollout status deploy/postgres --timeout=90s
+psql -c 'SELECT item FROM groceries'
+```
+
+Restart recreates the guest and reattaches the disk from this browser's
+origin-private file system (OPFS). Clearing site data removes it. If OPFS
+is unavailable or another tab holds the disk, a temporary session is
+marked at the top of the page. Changes in that session do not persist.
 
 ## Shell and metrics
 
@@ -54,6 +87,18 @@ The graphs cover the last minute of the whole Linux guest, including
 kubectl, the in-memory filesystem and the API server. CPU is the busy
 fraction between successive /proc/stat samples, excluding idle and I/O
 wait. Memory is MemTotal minus MemAvailable from /proc/meminfo.
+
+The colored bands show k8s-ir, PostgreSQL (including initdb), Market and
+the remaining guest usage. Each second the sampler reads user and system
+ticks from `/proc/PID/stat` and proportional memory from `smaps_rollup`,
+so PostgreSQL workers share the cost of shared pages. Other includes the
+shell, kubectl, kernel, tmpfs and work by processes that exit between
+samples. Process shares are approximate and capped at the guest total.
+
+Volumes samples allocated blocks with `df -k /data /tmp` every three
+seconds. The PostgreSQL figure includes ext4 overhead on its dedicated
+disk. The tmpfs figure includes the unpacked guest binaries and libraries.
+Some of these pages also count toward guest memory.
 
 ## Deploy
 

@@ -1,7 +1,15 @@
 set -eu
-export LC_ALL=C PGDATA=/tmp/data
-if [ ! -s "$PGDATA/PG_VERSION" ]; then
-  /tmp/pg/bin/initdb -L /tmp/pg/share/postgresql --locale=C --encoding=UTF8 \
-    --no-sync --auth=trust --wal-segsize=1
+export LC_ALL=C PGDATA=/data/postgres/db
+# Recreate can start a replacement while the preceding server is checkpointing.
+while [ -s "$PGDATA/postmaster.pid" ] && read -r old < "$PGDATA/postmaster.pid" && kill -0 "$old" 2>/dev/null; do
+  sleep 1
+done
+if [ ! -d "$PGDATA" ]; then
+  # Publish only a fully initialized cluster after an interrupted first boot.
+  rm -rf "$PGDATA.init"
+  /tmp/pg/bin/initdb -D "$PGDATA.init" -L /tmp/pg/share/postgresql --locale=C --encoding=UTF8 \
+    --auth=trust --wal-segsize=1
+  mv "$PGDATA.init" "$PGDATA"
+  sync
 fi
-exec /tmp/pg/bin/postgres -h 0.0.0.0 -k /tmp -F -c shared_buffers=8MB -c max_connections=12 -c jit=off
+exec /tmp/pg/bin/postgres -h 0.0.0.0 -k /tmp -c shared_buffers=8MB -c max_connections=12 -c jit=off

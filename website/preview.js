@@ -1,9 +1,31 @@
-const api = "http://127.0.0.1:8080/api/v1/namespaces/default/pods";
+const api = "http://127.0.0.1:8080/apis/apps/v1/namespaces/default/deployments";
 const app = "http://127.0.0.1:8090";
 const workloads = [
   ["postgres", "demo/postgres:17", {tcpSocket: {port: 5432}}],
   ["market", "demo/market:1", {httpGet: {port: 8090, path: "/healthz"}}],
 ];
+
+const claim = {
+  apiVersion: "v1", kind: "PersistentVolumeClaim", metadata: {name: "postgres"},
+  spec: {storageClassName: "k8s-ir-browser", accessModes: ["ReadWriteOnce"],
+    resources: {requests: {storage: "4Gi"}}},
+};
+const deployments = workloads.map(([name, image, probe]) => {
+  const labels = {app: name};
+  const container = {name, image, readinessProbe: {...probe, periodSeconds: 2}};
+  const spec = {containers: [container]};
+  if (name === "postgres") {
+    spec.volumes = [{name: "data", persistentVolumeClaim: {claimName: "postgres"}}];
+    container.volumeMounts = [{name: "data", mountPath: "/data/postgres"}];
+  }
+  return {
+    apiVersion: "apps/v1", kind: "Deployment", metadata: {name, labels},
+    spec: {
+      replicas: 1, strategy: {type: "Recreate"}, selector: {matchLabels: labels},
+      template: {metadata: {labels}, spec},
+    },
+  };
+});
 
 export const unpackGuest = `
 set -eu
@@ -11,11 +33,19 @@ cd /tmp
 tar xf -
 echo 'postgres:x:70:70:PostgreSQL:/tmp:/bin/sh' >> /etc/passwd
 echo 'postgres:x:70:' >> /etc/group
-mkdir data images
-chown 70:70 data
+grep -q '^/dev/wda /data ext4 rw' /proc/mounts || { echo 'Cannot mount the browser volume' >&2; exit 1; }
+mkdir images
+mkdir -p /data/postgres
+chown 70:70 /data/postgres
+# Only on a fresh VM, before any database process can be running.
+rm -f /data/postgres/db/postmaster.pid
 cat > images/catalog.json <<'CATALOG'
-${JSON.stringify(Object.fromEntries(workloads.map(([, image]) => [image, {spec: {process: {}, linux: {}}}])))}
+${JSON.stringify({"@browserClaims": {"default/postgres": "/data/postgres"},
+  ...Object.fromEntries(workloads.map(([, image]) => [image, {spec: {process: {}, linux: {}}}]))})}
 CATALOG
+cat > demo.json <<'MANIFEST'
+${JSON.stringify({apiVersion: "v1", kind: "List", items: [claim, ...deployments]}, null, 2)}
+MANIFEST
 `;
 
 function openPreview(vm, html) {
@@ -42,23 +72,15 @@ function openPreview(vm, html) {
   document.querySelector("#preview").replaceChildren(frame);
 }
 
-export async function deploy(vm) {
+export async function watchPreview(vm) {
   const progress = document.querySelector("#progress");
   try {
-    for (const [name, image, probe] of workloads) {
-      const pod = {
-        apiVersion: "v1", kind: "Pod", metadata: {name},
-        spec: {containers: [{name, image, readinessProbe: {...probe, periodSeconds: 2}}]},
-      };
-      const result = await vm.fetch(api, {method: "POST", headers: {"Content-Type": "application/json"},
-        body: JSON.stringify(pod)});
-      if (!result.ok) throw Error("Cannot start " + name + ": " + await result.text());
-    }
     for (let attempt = 0; attempt < 120; attempt++) {
       const response = await vm.fetch(api);
       const {items} = await response.json();
-      const waiting = workloads.find(([name]) => !items.some(pod =>
-        pod.metadata.name === name && pod.status?.conditions?.some(c => c.type === "Ready" && c.status === "True")));
+      const waiting = workloads.find(([name]) => !items.some(deployment =>
+        deployment.metadata.name === name && deployment.status?.observedGeneration === deployment.metadata.generation &&
+        deployment.status.conditions?.some(c => c.type === "Available" && c.status === "True")));
       if (waiting) {
         progress.textContent = waiting[0] === "postgres" ? "Starting PostgreSQL…" : "Waiting for Market list…";
       } else {
@@ -70,7 +92,7 @@ export async function deploy(vm) {
       }
       await new Promise(resolve => setTimeout(resolve, 1000));
     }
-    throw Error("App startup timed out. Check kubectl get pods and kubectl logs postgres.");
+    throw Error("App startup timed out. Check kubectl get pods and kubectl logs deploy/postgres.");
   } catch (error) {
     progress.textContent = error.message;
   }

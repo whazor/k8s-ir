@@ -22,7 +22,7 @@ users:
 - name: guest
   user: {}
 CONFIG
-export PS1='k8s-ir $ '
+export PS1="k8s-ir $ $(printf '\\033]133;A\\007')"
 exec /bin/sh -i
 `;
 
@@ -40,77 +40,189 @@ export async function startShell(vm) {
   const observer = new ResizeObserver(() => fit.fit());
   observer.observe(box);
   term.onResize(({cols, rows}) => shell.resize(cols, rows));
-  const input = term.onData(data => shell.write(data));
+  // The guest emits OSC 133;A at each prompt, including after a slow rollout.
+  const commands = [
+    "kubectl create -f demo.json --validate=false",
+    "kubectl get pods",
+    "kubectl rollout status deploy/postgres --timeout=90s",
+    "kubectl rollout status deploy/market --timeout=90s",
+    "kubectl get pods",
+  ];
+  let finish;
+  const done = new Promise(resolve => { finish = resolve; });
+  let timer, typing = false, active = true;
+  const stop = () => {
+    if (!active) return;
+    active = false;
+    clearTimeout(timer);
+    prompt.dispose();
+    finish();
+  };
+  const prompt = term.parser.registerOscHandler(133, data => {
+    if (data !== "A") return false;
+    const command = commands.shift();
+    if (!command) stop();
+    else {
+      let index = 0;
+      const type = () => {
+        typing = index < command.length;
+        shell.write(typing ? command[index++] : "\r");
+        if (typing) timer = setTimeout(type, 24);
+      };
+      timer = setTimeout(type, 350);
+    }
+    return true;
+  });
+  const input = term.onData(data => {
+    // BusyBox asks xterm for the cursor position at each prompt.
+    if (!active || /^\x1b\[\d+;\d+R$/.test(data)) return shell.write(data);
+    stop();
+    shell.write((typing ? "\x15" : "") + data);
+    typing = false;
+  });
   term.focus();
   shell.output.pipeTo(new WritableStream({
     write: data => new Promise(resolve => term.write(data, resolve)),
   })).finally(() => {
+    stop();
     input.dispose();
     observer.disconnect();
     term.writeln("\r\nShell closed. Restart for a fresh cluster.");
   });
-  await shell.write("kubectl get pods\r");
+  await done;
 }
 
-function graph(id) {
+const groups = [
+  ["k8s-ir", "#f47736"], ["PostgreSQL", "#5289db"],
+  ["Market", "#20ac83"], ["Other", "#9299a8"],
+];
+
+function graph(id, unit, series = groups) {
   const figure = document.getElementById(id);
   const label = figure.querySelector("output");
   const svg = figure.querySelector("svg");
-  svg.innerHTML = `
-    <defs><linearGradient id="${id}-fill" x2="0" y2="1">
-      <stop stop-color="currentColor" stop-opacity=".35"/>
-      <stop offset="1" stop-color="currentColor" stop-opacity=".04"/>
-    </linearGradient></defs>
-    <path d="M0 2H400M0 40H400M0 78H400" stroke="var(--line)" stroke-dasharray="4 4"/>
-    <path fill="url(#${id}-fill)"/>
-    <path stroke="currentColor" stroke-width="2" fill="none" vector-effect="non-scaling-stroke"/>
-    <circle cx="397" cy="78" r="3" fill="currentColor"/>`;
-  const [, area, line] = svg.querySelectorAll("path");
+  const legend = document.createElement("div");
+  legend.className = "legend";
+  figure.append(legend);
+  svg.innerHTML = '<path d="M0 2H400M0 40H400M0 78H400" stroke="var(--line)" stroke-dasharray="4 4"/>';
+  const bands = series.map(([name, color]) => {
+    const path = document.createElementNS(svg.namespaceURI, "path");
+    path.setAttribute("fill", color);
+    svg.append(path);
+    const item = document.createElement("span");
+    item.style.setProperty("--color", color);
+    item.textContent = name;
+    const value = document.createElement("output");
+    item.append(value);
+    legend.append(item);
+    return {path, value};
+  });
   const points = [];
-  return (value, text) => {
+  const format = n => n.toFixed(1) + unit;
+  return (parts, used, capacity) => {
+    // Process and guest counters are sampled sequentially and can straddle a tick.
+    const sum = parts.reduce((a, b) => a + b, 0);
+    const values = parts.map(n => sum > used ? n * used / sum : n);
+    if (values.length < bands.length) values.push(Math.max(0, used - sum));
+    label.textContent = format(used);
     const now = performance.now();
-    const y = 78 - 76 * Math.max(0, Math.min(1, value));
-    points.push({now, y});
+    let height = 0;
+    points.push({now, edges: values.map(n => height += n)});
     while (now - points[0].now > 60000) points.shift();
-    const coords = points.map(p => [397 - (now - p.now) * 397 / 60000, p.y]);
-    const d = "M" + coords.join("L");
-    area.setAttribute("d", d + "V78H" + coords[0][0] + "Z");
-    line.setAttribute("d", d);
-    svg.querySelector("circle").setAttribute("cy", y);
-    label.textContent = text;
+    const scale = capacity ?? Math.max(256, ...points.map(p => p.edges.at(-1)));
+    const y = n => 78 - 76 * n / scale;
+    const xs = points.map(p => Math.max(0, 398 - (now - p.now) / 150));
+    bands.forEach(({path, value}, i) => {
+      value.textContent = format(values[i]);
+      const top = points.map((p, j) => [xs[j], y(p.edges[i])]);
+      const bottom = points.map((p, j) => [xs[j], y(p.edges[i - 1] ?? 0)]);
+      top.push([400, top.at(-1)[1]]);
+      bottom.push([400, bottom.at(-1)[1]]);
+      path.setAttribute("d", "M" + top.concat(bottom.reverse()).join("L") + "Z");
+    });
   };
 }
 
-export async function monitor(vm) {
-  const cpu = graph("cpu");
-  const memory = graph("ram");
-  const sampler = await vm.spawn("/bin/sh", ["-c", `
-    while true; do
-      read name user nice system idle wait irq softirq steal rest < /proc/stat
-      while read key value unit; do
-        case "$key" in
-          MemTotal:) total=$value ;;
-          MemAvailable:) available=$value; break ;;
+// Read task ticks and proportional resident memory without spawning ps per task.
+// Strip pid and (comm) first, so fields 14, 15 and 22 become 12, 13 and 20.
+const sample = `
+  tick=0
+  while true; do
+    if [ $((tick % 3)) -eq 0 ]; then
+      df -k /data /tmp | while read device blocks used free percent path; do
+        case "$path" in
+          /data) disk=$used ;;
+          /tmp) echo volumes "$disk" "$used" ;;
         esac
-      done < /proc/meminfo
-      echo $((user+nice+system+irq+softirq+steal)) $((idle+wait)) "$total" "$available"
-      sleep 1
+      done
+    fi
+    tick=$((tick+1))
+    for p in /proc/[0-9]*/stat; do
+      read -r stat < "$p" || continue
+      case "$stat" in
+        *" (k8s-ir) "*) group=0 ;;
+        *" (postgres) "*|*" (initdb) "*) group=1 ;;
+        *" (market) "*) group=2 ;;
+        *) continue ;;
+      esac
+      set -- \${stat##*) }
+      while read key value rest; do
+        if [ "$key" = Pss: ]; then
+          echo "$group $p-\${20} $((\${12}+\${13})) $value"
+          break
+        fi
+      done < "\${p%/stat}/smaps_rollup"
     done
-  `], {pty: false});
+    read name user nice system idle wait irq softirq steal rest < /proc/stat
+    while read key value unit; do
+      case "$key" in
+        MemTotal:) total=$value ;;
+        MemAvailable:) available=$value; break ;;
+      esac
+    done < /proc/meminfo
+    echo guest $((user+nice+system+irq+softirq+steal)) $((idle+wait)) "$total" "$available"
+    sleep 1
+  done
+`;
+
+export async function monitor(vm) {
+  const cpu = graph("cpu", "%");
+  const memory = graph("ram", " MiB");
+  const volumes = graph("volumes", " MiB", [["Postgres PVC", "#5289db"], ["tmpfs", "#a176d4"]]);
+  const sampler = await vm.spawn("/bin/sh", ["-c", sample], {pty: false});
   sampler.stderr.cancel();
   let buffer = "", previous;
+  let tasks = new Map();
   for await (const chunk of sampler.stdout.pipeThrough(new TextDecoderStream())) {
     const rows = (buffer + chunk).split("\n");
     buffer = rows.pop();
     for (const row of rows) {
-      const [busy, idle, total, available] = row.split(" ").map(Number);
+      const [tag, ...fields] = row.split(" ");
+      if (tag === "volumes") {
+        const [disk, tmp] = fields.map(n => Number(n) / 1024);
+        volumes([disk, tmp], disk + tmp);
+        continue;
+      }
+      if (tag !== "guest") {
+        const [key, ticks, pss] = fields;
+        tasks.set(key, {group: Number(tag), ticks: Number(ticks), pss: Number(pss)});
+        continue;
+      }
+      const [busy, idle, total, available] = fields.map(Number);
+      const ticks = [0, 0, 0], mib = [0, 0, 0];
+      for (const [key, task] of tasks) {
+        const last = previous?.tasks.get(key);
+        ticks[task.group] += task.ticks - (last?.ticks ?? 0);
+        mib[task.group] += task.pss / 1024;
+      }
       if (previous) {
         const used = busy - previous.busy;
         const elapsed = used + idle - previous.idle;
-        if (elapsed > 0) cpu(used / elapsed, (100 * used / elapsed).toFixed(1) + "%");
+        if (elapsed > 0) cpu(ticks.map(n => 100 * n / elapsed), 100 * used / elapsed, 100);
       }
-      previous = {busy, idle};
-      memory(1 - available / total, ((total - available) / 1024).toFixed(1) + " MiB");
+      memory(mib, (total - available) / 1024, total / 1024);
+      previous = {busy, idle, tasks};
+      tasks = new Map();
     }
   }
 }

@@ -1,4 +1,4 @@
-CREATE TEMP TABLE route(id INTEGER PRIMARY KEY,method,path,query,payload,ver,ns,resource,item,sub,media,metadata_only,aggregated);
+CREATE TEMP TABLE route(id INTEGER PRIMARY KEY,method,path,query,payload,ver,ns,resource,item,sub,media,metadata_only,aggregated,print_pods);
 CREATE TEMP TABLE output(code, body);
 CREATE TEMP TABLE types(resource, kind, scoped, version, writable, PRIMARY KEY(resource,version));
 INSERT INTO types VALUES

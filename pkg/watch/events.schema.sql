@@ -16,10 +16,10 @@ END;
 CREATE TEMP TRIGGER compact AFTER INSERT ON changes BEGIN
  DELETE FROM changes WHERE seq<=new.seq-512;
 END;
-CREATE TEMP TABLE streams(id INTEGER PRIMARY KEY,resource,ns,wanted,key,requirements,cursor,metadata_only);
+CREATE TEMP TABLE streams(id INTEGER PRIMARY KEY,resource,ns,wanted,key,requirements,cursor,metadata_only,print_pods);
 CREATE TEMP VIEW notifications AS
  WITH matches AS (
- SELECT s.id,s.metadata_only,c.seq,c.rv,c.before,c.after,
+ SELECT s.id,s.metadata_only,s.print_pods,c.seq,c.rv,c.before,c.after,
    before IS NOT NULL AND (s.key IS NULL OR NOT EXISTS(
      SELECT 1 FROM json_each(s.requirements) term WHERE NOT EXISTS(
        SELECT 1 FROM json_each(before,'$.metadata.labels') l
@@ -34,10 +34,10 @@ CREATE TEMP VIEW notifications AS
  WHERE c.resource=s.resource AND c.rv>s.cursor AND (s.ns='' OR s.ns=c.ns) AND (s.wanted IS NULL OR s.wanted=c.name)
  )
  , events AS (
- SELECT id,seq,metadata_only,CASE WHEN NOT now THEN 'DELETED' WHEN was THEN 'MODIFIED' ELSE 'ADDED' END AS event,
+ SELECT id,seq,metadata_only,print_pods,CASE WHEN NOT now THEN 'DELETED' WHEN was THEN 'MODIFIED' ELSE 'ADDED' END AS event,
    iif(now,after,json_set(before,'$.metadata.resourceVersion',cast(rv AS TEXT))) AS doc
  FROM matches WHERE was OR now
  )
- SELECT id,json_object('type',event,'object',json(iif(metadata_only,
-   json_object('apiVersion','meta.k8s.io/v1','kind','PartialObjectMetadata','metadata',json(doc->'$.metadata')),doc)))||char(10)
+ SELECT id,json_object('type',event,'object',json(CASE WHEN print_pods THEN pod_table(doc) WHEN metadata_only THEN
+   json_object('apiVersion','meta.k8s.io/v1','kind','PartialObjectMetadata','metadata',json(doc->'$.metadata')) ELSE doc END))||char(10)
  FROM events ORDER BY seq;

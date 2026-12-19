@@ -2,6 +2,7 @@
 from pathlib import Path
 from shutil import copytree
 from string import Template
+import hashlib
 import sys
 import tarfile
 
@@ -16,13 +17,21 @@ template = Template((source / "template.html").read_text())
 (out / "index.html").write_text(template.substitute(
     title=renderer.toc_tokens[0]["name"], article=f"<article>{article}</article>",
 ))
-(out / "try.html").write_text(template.substitute(
-    title="Try k8s-ir", article=(source / "try.html").read_text(),
-))
-(out / "demo.js").write_bytes((source / "demo.js").read_bytes())
-(out / "preview.js").write_bytes((source / "preview.js").read_bytes())
-(out / "shell.js").write_bytes((source / "shell.js").read_bytes())
-(out / guest.name).write_bytes(guest.read_bytes())
+
+
+def publish(name, data):
+    """Keep cached modules and the guest in sync with their importer."""
+    (out / name).write_bytes(data)
+    return name + "?v=" + hashlib.sha256(data).hexdigest()[:16]
+
+
+demo = (source / "demo.js").read_text()
+for asset in [source / "preview.js", source / "shell.js", guest]:
+    url = publish(asset.name, asset.read_bytes())
+    demo = demo.replace(f'"./{asset.name}"', f'"./{url}"')
+entry = publish("demo.js", demo.encode())
+page = (source / "try.html").read_text().replace('src="demo.js"', f'src="{entry}"')
+(out / "try.html").write_text(template.substitute(title="Try k8s-ir", article=page))
 
 # Only the browser runtime. No CDN, distribution image or remote network bridge.
 with tarfile.open(sdk, "r:gz") as package:

@@ -98,3 +98,11 @@ request(claims + "/local-data", "DELETE")
 request(pv, code=404)
 request(claims, "POST", claim, 201)
 assert request(claims + "/local-data")["spec"]["volumeName"] != first["spec"]["volumeName"]
+
+# A browser PVC must not silently bind to scratch space without a disk mapping.
+request(claims, "POST", {"metadata": {"name": "unmapped"}, "spec": {
+    **claim["spec"], "storageClassName": "k8s-ir-browser",
+}}, 201)
+unmapped = request(claims + "/unmapped")
+assert unmapped["status"]["phase"] == "Pending"
+assert not unmapped["spec"].get("volumeName")

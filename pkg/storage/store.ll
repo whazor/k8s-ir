@@ -18,6 +18,7 @@ define i1 @dispatch_request(ptr %db, i1 %get) {
 @sort_fn = private constant [12 x i8] c"sorted_json\00"
 @hash_fn = private constant [14 x i8] c"template_hash\00"
 @hex = private constant [16 x i8] c"0123456789abcdef"
+declare i1 @register_pod_table(ptr)
 define i1 @register_uuid(ptr %db) {
   %rc = call i32 @c_sqlite3_create_function(ptr %db, ptr @uuid_fn, i32 0, i32 1, ptr null, ptr @uuid_v4, ptr null, ptr null)
   %h = call i32 @c_sqlite3_create_function(ptr %db, ptr @hash_fn, i32 1, i32 1, ptr null, ptr @template_hash, ptr null, ptr null)
@@ -25,7 +26,9 @@ define i1 @register_uuid(ptr %db) {
   %registered = or i32 %h, %rc
   %all = or i32 %registered, %sort
   %ok = icmp eq i32 %all, 0
-  ret i1 %ok
+  %table = call i1 @register_pod_table(ptr %db)
+  %ready = and i1 %ok, %table
+  ret i1 %ready
 }
 
 ; FNV-1a over the serialized Pod template. The label is stable across
