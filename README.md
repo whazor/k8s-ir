@@ -24,6 +24,18 @@ Idle CPU is averaged over 30 quiet seconds. The k8s-ir values are medians
 from three fresh VMs. The K3s values come from one earlier run.
 [See how we measured overhead.](docs/pages/11-benchmarks.md#immich-with-cached-sqlite-statements)
 
+### Pod-to-Service throughput
+
+![Requests per second for k8s-ir versus Cilium on K3s. No policy, 4,291 vs 4,017. L4 policy, 4,752 vs 4,136. HTTP policy, 2,405 vs 1,413.](docs/assets/cilium-throughput.svg)
+
+With HTTP inspection, k8s-ir served **70% more requests per second** and used
+**41% less guest CPU** per 1,000 responses (592 ms vs 996 ms).
+
+Each stack handled 20,000 sequential requests per policy across two fresh
+VMs, with a new TCP connection and distinct source port for each request.
+A separate Cilium run with automatic port selection hit timeouts.
+[See the setup and raw results.](tests/comparison/cilium/)
+
 k8s-ir is written in LLVM IR and offers no safety guarantees. Use it for
 trusted development and test workloads only. Process snapshots and
 copy-on-write volumes are planned.

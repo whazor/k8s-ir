@@ -50,6 +50,8 @@ def _policy_tools(ctx):
         writeText "policy-test-tools" ''
           GO = "${go}"
           YAML = "${python3Packages.pyyaml}"
+          KMOD = "${kmod}"
+          KMOD_PATHS = "${closureInfo { rootPaths = [ kmod ]; }}/store-paths"
         ''
     """])
     ctx.file("BUILD.bazel", 'exports_files(["paths.bzl"])')

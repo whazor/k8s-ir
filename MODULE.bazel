@@ -118,3 +118,31 @@ policy_tools = use_repo_rule("//build:tools.bzl", "policy_tools")
 policy_tools(name = "policy_tools")
 policy_fixtures = use_repo_rule("//tests/cilium:fixtures.bzl", "policy_fixtures")
 policy_fixtures(name = "cilium_fixtures")
+
+# Air-gapped Cilium benchmark. All image digests select linux/amd64.
+oci_catalog(
+    name = "cilium_images",
+    registry = "quay.io",
+    images = {
+        "cilium/cilium:v1.20.6": "516fe85eea284bf84b52e164afe37dc867276c96153d9b532c6989ecf5cd8e37",
+        "cilium/operator-generic:v1.20.6": "66918fc6d00fe7bf38ce7201ac0d77126c1469c379dbffd11f22ab718d514652",
+        "cilium/cilium-envoy:v1.39.6-1797429936-be3ad306cce229ce1db92133f22896ce20ebaae8": "f51ff2a0451d9c57b566cb09a5b2f2df11489ee1b7ea0071432989279035bd9e",
+    },
+)
+oci_catalog(
+    name = "pause_image",
+    images = {"pause:3.10.1": "e5b941ef8f71de54dc3a13398226c269ba217d06650a21bd3afcf9d890cf1f41"},
+)
+http_file(
+    name = "cilium_chart",
+    urls = ["https://helm.cilium.io/cilium-1.20.6.tgz"],
+    sha256 = "f7039072dc5b78e038aa6327deb37f6e74f9a0a659b9a2113e9616aab750d46a",
+    downloaded_file_path = "cilium.tgz",
+)
+http_archive(
+    name = "benchmark_helm",
+    urls = ["https://get.helm.sh/helm-v3.19.0-linux-amd64.tar.gz"],
+    sha256 = "a7f81ce08007091b86d8bd696eb4d86b8d0f2e1b9f6c714be62f82f96a594496",
+    strip_prefix = "linux-amd64",
+    build_file_content = 'exports_files(["helm"])',
+)

@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="400" viewBox="0 0 960 400" role="img" aria-labelledby="title desc">
+  <title id="title">Pod-to-Service throughput by network policy</title>
+  <desc id="desc">Verified HTTP responses per second for k8s-ir and Cilium on K3s. No policy, 4,291 versus 4,017. L4 policy, 4,752 versus 4,136. HTTP policy, 2,405 versus 1,413. All bars share a zero-based scale.</desc>
+  <defs>
+    <linearGradient id="orange">
+      <stop stop-color="#fc520e"/>
+      <stop offset="1" stop-color="#ffab61"/>
+    </linearGradient>
+    <pattern id="ticks" width="8" height="24" patternUnits="userSpaceOnUse">
+      <rect width="1.5" height="24" fill="#161719"/>
+    </pattern>
+    <g id="track">
+      <rect width="400" height="24" fill="#303136"/>
+      <rect width="400" height="24" fill="url(#ticks)"/>
+    </g>
+  </defs>
+  <rect width="960" height="400" rx="18" fill="#161719"/>
+  <g font-family="Inter,Arial,sans-serif" fill="#f6f6f5" font-size="21">
+    <g font-weight="700" font-size="28">
+      <text x="40" y="54" fill="#ff8b4e">k8s-ir (eBPF)</text>
+      <text x="920" y="54" text-anchor="end">Cilium on K3s</text>
+    </g>
+    <path d="M40 77H920" stroke="#393a40"/>
+    <g text-anchor="middle" font-weight="600">
+        <text x="480" y="132">No policy</text>
+        <text x="480" y="230">L4 policy</text>
+        <text x="480" y="328">HTTP policy</text>
+      <g fill="#ff995f" font-size="19">
+        <text x="480" y="160">7% more</text>
+        <text x="480" y="258">15% more</text>
+        <text x="480" y="356">70% more</text>
+      </g>
+    </g>
+    <g fill="#ff995f" font-weight="600">
+        <text x="386" y="123" text-anchor="end">4,291 req/s</text>
+        <text x="386" y="221" text-anchor="end">4,752 req/s</text>
+        <text x="386" y="319" text-anchor="end">2,405 req/s</text>
+    </g>
+    <g fill="#dddfe6">
+        <text x="574" y="123">4,017 req/s</text>
+        <text x="574" y="221">4,136 req/s</text>
+        <text x="574" y="319">1,413 req/s</text>
+    </g>
+  </g>
+  <!-- Full width is 4,752 verified responses per second on every row. -->
+  <g transform="translate(386 138) scale(-0.865 1)">
+    <g transform="translate(0 0)">
+      <use href="#track"/>
+      <rect width="361.195" height="24" fill="url(#orange)"/>
+      <rect width="361.195" height="24" fill="url(#ticks)"/>
+    </g>
+    <g transform="translate(0 98)">
+      <use href="#track"/>
+      <rect width="400.000" height="24" fill="url(#orange)"/>
+      <rect width="400.000" height="24" fill="url(#ticks)"/>
+    </g>
+    <g transform="translate(0 196)">
+      <use href="#track"/>
+      <rect width="202.441" height="24" fill="url(#orange)"/>
+      <rect width="202.441" height="24" fill="url(#ticks)"/>
+    </g>
+  </g>
+  <g transform="translate(574 138) scale(0.865 1)">
+    <g transform="translate(0 0)">
+      <use href="#track"/>
+      <rect width="338.131" height="24" fill="#a5a9b5"/>
+      <rect width="338.131" height="24" fill="url(#ticks)"/>
+    </g>
+    <g transform="translate(0 98)">
+      <use href="#track"/>
+      <rect width="348.148" height="24" fill="#a5a9b5"/>
+      <rect width="348.148" height="24" fill="url(#ticks)"/>
+    </g>
+    <g transform="translate(0 196)">
+      <use href="#track"/>
+      <rect width="118.939" height="24" fill="#a5a9b5"/>
+      <rect width="118.939" height="24" fill="url(#ticks)"/>
+    </g>
+  </g>
+</svg>

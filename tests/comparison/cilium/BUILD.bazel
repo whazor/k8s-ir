@@ -1,0 +1,51 @@
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
+load("@tools//:paths.bzl", "BUSYBOX", "TEST_PATH")
+load("@policy_tools//:paths.bzl", "GO", "KMOD", "KMOD_PATHS")
+
+# Cold packaging and warm VM runs have independent cache keys.
+genrule(
+    name = "disk",
+    srcs = [
+        "disk.sh", "pack.py", "@net_vm//:vm.env", "@kubectl//file", "@k3s_reference//file",
+    ] + ["@" + repo + "//:" + item for repo in ["cilium_images", "pause_image"]
+         for item in ["images.json", "manifests", "layers"]],
+    outs = ["base.ext4"],
+    cmd = "PATH=" + TEST_PATH + " bash $(location disk.sh) $(location @net_vm//:vm.env) " +
+          "$(location @k3s_reference//file) $(location @kubectl//file) " +
+          KMOD + " " + KMOD_PATHS + " $(location pack.py) $(location @cilium_images//:images.json) " +
+          "$(location @pause_image//:images.json) $@",
+    tags = ["manual", "local", "no-remote"],
+)
+
+genrule(
+    name = "chart",
+    srcs = ["@cilium_chart//file", "values.yaml"],
+    tools = ["@benchmark_helm//:helm"],
+    outs = ["install.yaml"],
+    cmd = "HELM_CONFIG_HOME=$$PWD/.helm $(location @benchmark_helm//:helm) template cilium " +
+          "$(location @cilium_chart//file) -n kube-system --kube-version v1.34.1 -f $(location values.yaml) > $@",
+    tags = ["manual", "no-remote"],
+)
+
+genrule(
+    name = "probe",
+    srcs = ["probe.go"],
+    outs = ["http-probe"],
+    cmd = "export GOCACHE=$$PWD/.go-cache GOPATH=$$PWD/.go CGO_ENABLED=0 GOMAXPROCS=2 GOPROXY=off GOTOOLCHAIN=local; " +
+          GO + "/bin/go build -p=2 -trimpath -o $@ $<",
+    tags = ["manual", "no-remote"],
+)
+
+sh_test(
+    name = "benchmark",
+    srcs = ["vm.sh"],
+    args = [
+        "$(location @net_vm//:vm.env)", "$(location :disk)", "$(location :chart)", "$(location :probe)",
+        "$(location //:server)", BUSYBOX + "/bin/busybox",
+    ],
+    data = [":disk", ":chart", ":probe", "//:server", "@net_vm//:vm.env", "//build:cluster.py",
+            "guest.sh", "run.py", "report.py"],
+    env = {"PATH": TEST_PATH},
+    tags = ["manual", "local", "exclusive"],
+    timeout = "long",
+)
