@@ -4,7 +4,7 @@ In the homelab community that I am part of, it is not common to test a k8s clust
 
 That is why I vibe coded [k8s-ir](https://k8s-ir.nanne.dev/) that implements a single-node Kubernetes distro written in LLVM-IR, and have its own [Bazel](https://bazel.build/) rules.
 
-Try it out in your browser: <https://k8s-ir.nanne.dev/try.html>
+[Try it out in your browser](https://k8s-ir.nanne.dev/try.html) thanks to [Unkernel](https://unkernel.dev/), which runs Linux in WebAssembly.
 
 ## Benchmarks
 
