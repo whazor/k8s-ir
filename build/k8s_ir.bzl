@@ -129,7 +129,7 @@ def _volume_impl(ctx):
             inputs += parent.to_list()
             seeds["default/" + name] = [seed.path for seed in parent.to_list()]
             groups[name] = depset(transitive = [parent, groups[name]])
-        args.append(json.encode({
+        recipe = json.encode({
             "runner": [f.path for f in runner],
             "image": ref,
             "process": ctx.attr.process,
@@ -145,7 +145,8 @@ def _volume_impl(ctx):
                 "data": [f.path for f in ctx.files.data] + ([ctx.file._process.path] if ctx.attr.process else []),
                 "uid": image.uid if image else ctx.attr.uid,
             },
-        }))
+        })
+        args.append(recipe)
     else:
         args += ["empty", outputs[0].path]
     env = {"PATH": TEST_PATH}
@@ -155,14 +156,29 @@ def _volume_impl(ctx):
         env["K8S_IR_COW"] = ctx.executable._cow.path
         # /dev/fuse must be visible inside the private mount namespace.
         requirements["no-sandbox"] = "1"
+    arguments = args[1:]
+    tools = []
+    if ctx.attr.worker:
+        if local_only or not (ctx.file.src or ctx.attr.command):
+            fail("Persistent workers require a filesystem recipe without process snapshots")
+        # Keep the startup command constant. Each fixture and its declared
+        # outputs travel in a separate WorkRequest.
+        params = ctx.actions.args()
+        params.add(recipe)
+        params.set_param_file_format("multiline")
+        params.use_param_file("@%s", use_always = True)
+        arguments = ["-B", ctx.file._worker.path, params]
+        tools = [ctx.file._worker, ctx.file._volume, ctx.file._overlay, ctx.file._cluster]
+        requirements.update({"supports-workers": "1", "requires-worker-protocol": "json"})
     ctx.actions.run(
         executable = args[0],
-        arguments = args[1:],
+        arguments = arguments,
+        tools = tools,
         inputs = depset(inputs),
         outputs = outputs,
         env = env,
         execution_requirements = {"local": "1", "no-remote": "1"} if local_only else requirements,
-        mnemonic = "K8sVolume",
+        mnemonic = "K8sFixture" if ctx.attr.worker else "K8sVolume",
         progress_message = "Building volume snapshot %{label}",
     )
     return [
@@ -177,6 +193,8 @@ _volume = rule(
     attrs = {
         "parent": attr.label(providers = [StateInfo]),
         "block_cow": attr.bool(),
+        "worker": attr.bool(),
+        "_worker": attr.label(default = "//build:volume_worker.py", allow_single_file = True),
         "_cow": attr.label(default = "//pkg/cow:cow", executable = True, cfg = "exec"),
         "prepared": attr.label(providers = [ImageInfo]),
         "command": attr.string_list(),
@@ -206,8 +224,8 @@ def k8s_volume(name, parent = None, **kwargs):
         fail("Set block_cow on the recipe or test that mounts the volume")
     _volume(name = name, parent = parent, **kwargs)
 
-def k8s_run(name, image = None, parent = None, volumes = {}, mounts = {}, src = None, command = [], **kwargs):
-    """Run a Pod against named volumes, inheriting image and mounts from a previous operation."""
+def k8s_run(name, image = None, parent = None, volumes = {}, mounts = {}, src = None, command = [], worker = False, **kwargs):
+    """Run a Pod with inherited volumes, optionally using Bazel's K8sFixture worker pool."""
     if kwargs.get("process") and src:
         fail("Use command for process snapshots")
     if bool(src) == bool(command):
@@ -215,7 +233,7 @@ def k8s_run(name, image = None, parent = None, volumes = {}, mounts = {}, src = 
     if not image and not parent:
         fail("Supply an image or inherit one from a parent operation")
     _volume(name = name, prepared = image, parent = parent, seeds = volumes, mounts = mounts,
-            src = src, command = command, **kwargs)
+            src = src, command = command, worker = worker, **kwargs)
 
 def k8s_volume_operation(name, volumes, mounts, image, images, layers, src, uid = 0, **kwargs):
     """Run a shell recipe in one Pod. Each claim name selects an output group."""

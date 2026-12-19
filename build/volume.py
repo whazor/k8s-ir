@@ -175,6 +175,16 @@ def report(claim, root, upper):
     print(f"volume {claim}: merged={size(root)}, upper={size(upper)}", flush=True)
 
 
+def layer_cache():
+    """Share immutable expansions between workers and tests in this output base."""
+    if os.environ.get("K8S_IR_UNPACK") == "always":
+        return None
+    for path in Path(os.environ.get("TEST_SRCDIR", ".")).resolve().parents:
+        if path.name == "execroot" and (path.parent / "DO_NOT_BUILD_HERE").is_file():
+            return path.parent / "k8s-ir-layers-v1"
+    return None
+
+
 def cached_layer(seed, link, cache, parents):
     # Bazel tree artifacts normalize modes and lose overlay xattrs. Publish
     # complete local lowerdirs atomically, retaining both across test runs.
@@ -273,12 +283,13 @@ def restore(stack, store, seeds, volume_parents=None):
         spec["process"]["capabilities"] = {k: caps for k in ("effective", "permitted", "bounding")}
         spec["mounts"].append({"type": "bind", "source": "/nix/store", "destination": "/nix/store",
                                "options": ["bind", "ro", "nosuid", "nodev"]})
-    images["@claims"] = mount_claims(stack, store, seeds, report_sizes=True, volume_parents=volume_parents,
+    cache = layer_cache() if os.environ.get("K8S_IR_WORKER") else None
+    images["@claims"] = mount_claims(stack, store, seeds, cache, report_sizes=True, volume_parents=volume_parents,
                                     cow=os.environ.get("K8S_IR_COW"))
     catalog.write_text(json.dumps(images))
 
 
-if __name__ == "__main__":
+def main():
     with tempfile.TemporaryDirectory() as tmp:
         if sys.argv[1] == "empty":
             snapshot(Path(tmp), sys.argv[2], 0)
@@ -298,4 +309,9 @@ if __name__ == "__main__":
                     sys.exit("Volume operation failed")
                 for i, (claim, seeds) in enumerate(config["seeds"].items()):
                     view = Path(tmp) / f"images/vol-{i:06d}" if os.environ.get("K8S_IR_COW") else None
-                    snapshot(Path(tmp) / f"images/upper-{i}", config["outputs"][claim], len(seeds), parents[claim], view)
+                    upper = (Path(tmp) / f"images/upper-{i}").resolve()
+                    snapshot(upper, config["outputs"][claim], len(seeds), parents[claim], view)
+
+
+if __name__ == "__main__":
+    main()

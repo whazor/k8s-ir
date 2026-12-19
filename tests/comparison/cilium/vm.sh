@@ -41,7 +41,7 @@ chmod +x "$root/init" "$root/stage/"{guest.sh,probe,server}
 for mode in ${BENCH_ORDER:-cilium ir}; do
     [[ "$mode" == ir || "$mode" == cilium ]] || exit 1
     log="$TEST_UNDECLARED_OUTPUTS_DIR/$mode.log"
-    TMPDIR="$TEST_TMPDIR" timeout 330 "$qemu" -accel kvm -cpu host -smp 2 -m 4096 \
+    TMPDIR="$TEST_TMPDIR" timeout 440 "$qemu" -accel kvm -cpu host -smp 2 -m 4096 \
         -nodefaults -display none -serial stdio -nic none -no-reboot \
         -kernel "$kernel" -initrd "$TEST_TMPDIR/initrd" \
         -drive "file=$2,if=virtio,format=raw,snapshot=on" \

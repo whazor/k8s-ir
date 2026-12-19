@@ -15,6 +15,7 @@ k8s_volume(name = "empty")
 
 k8s_run(
     name = "initialized",
+    visibility = ["//tests/workers:__pkg__"],
     image = ":postgres",
     volumes = {"db": ":empty"},
     mounts = {"db": "/data"},
@@ -35,6 +36,7 @@ k8s_run(
 
 k8s_checkpoint(
     name = "base",
+    visibility = ["//tests/workers:__pkg__"],
     manifests = ["fixture.yaml"],
     ready = "ready.sh",
     tags = ["manual"],

@@ -12,19 +12,9 @@ import time
 from urllib.request import urlopen
 
 
-def layer_cache():
-    """Keep local acceleration data within this Bazel output base's lifetime."""
-    if os.environ.get("K8S_IR_UNPACK") == "always":
-        return None
-    for path in Path(os.environ.get("TEST_SRCDIR", ".")).resolve().parents:
-        if path.name == "execroot" and (path.parent / "DO_NOT_BUILD_HERE").is_file():
-            return path.parent / "k8s-ir-layers-v1"
-    return None
-
-
 def resources(stack, bundle, root, bind, plan):
     """Translate Bazel runfiles into stable paths in this branch's container."""
-    from volume import mount_claims
+    from volume import layer_cache, mount_claims
 
     store = bundle / "store"
     store.mkdir()
@@ -51,7 +41,8 @@ def resources(stack, bundle, root, bind, plan):
     if plan["volumes"]:
         cache = layer_cache()
         start = time.monotonic()
-        sources = mount_claims(stack, store, plan["volumes"], cache, cow=os.environ.get("K8S_IR_COW"))
+        sources = mount_claims(stack, store, plan["volumes"], cache, cow=os.environ.get("K8S_IR_COW"),
+                               report_sizes=os.environ.get("K8S_IR_VOLUME_STATS") == "1")
         print(f"PVC mounts {(time.monotonic()-start)*1000:.1f} ms, cache={bool(cache)}", flush=True)
         claims = {}
         for claim, path in sources.items():

@@ -1,0 +1,71 @@
+load("//build:state.bzl", "k8s_checkpoint", "k8s_run", "k8s_test")
+
+PG = "ghcr.io/immich-app/postgres:14-vectorchord0.4.3-pgvectors0.2.0"
+
+# Seed one shared relation. Each worker changes only the order policy.
+k8s_run(
+    name = "inventory",
+    parent = "//tests/state:initialized",
+    src = "inventory.sh",
+    tags = ["manual"],
+)
+
+# The per-order limit crosses each of the quantities used by the scenarios.
+LIMITS = [1, 2, 3, 5, 8, 10, 20, 100]
+
+[k8s_run(
+    name = "limit_%d" % limit,
+    parent = ":inventory",
+    command = ["/bin/sh", "-eu", "/tmp/inputs/policy.sh", str(limit)],
+    data = ["policy.sh"],
+    worker = True,
+    block_cow = True,
+    tags = ["manual"],
+) for limit in LIMITS]
+
+filegroup(
+    name = "fixtures",
+    srcs = [":limit_%d" % n for n in LIMITS],
+    tags = ["manual"],
+)
+
+[k8s_checkpoint(
+    name = "app_%d" % limit,
+    parent = "//tests/state:base",
+    volumes = {"db": ":limit_%d" % limit},
+    tags = ["manual"],
+) for limit in LIMITS]
+
+CASES = [
+    "reserve",
+    "restock",
+    "rollback",
+    "release",
+    "transfer",
+    "delete",
+    "upsert",
+    "oversell",
+]
+
+# Each action receives only its own SQL file, keeping invalidation granular.
+[k8s_test(
+    name = "%s_%d_%s" % (backend, n, case),
+    parent = ":app_%d" % n,
+    block_cow = backend == "cow",
+    src = "check.py",
+    args = [PG, str(n), case],
+    data = ["//build:operation.py", case + ".sql"],
+    size = "small",
+) for backend in ["cow", "overlay"] for n in LIMITS for case in CASES]
+
+[test_suite(
+    name = backend,
+    tests = [":%s_%d_%s" % (backend, n, case) for n in LIMITS for case in CASES],
+    tags = ["manual"],
+) for backend in ["cow", "overlay"]]
+
+test_suite(
+    name = "sample",
+    tests = [":%s_5_%s" % (backend, case) for backend in ["cow", "overlay"] for case in CASES],
+    tags = ["manual"],
+)

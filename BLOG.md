@@ -31,11 +31,11 @@ And Bazel can cache every step! Including whether a test passed! With k8s-ir hav
 
 ### Volume branching
 
-When you also have FUSE, then you can use the copy-on-write volumes which allows database branching but also any other kind of application that has volumes.
+When you also have FUSE, then you can use the copy-on-write volumes which allows database branching but also any other kind of application that has volumes. 
 
 ### Multiple workers
 
-Finally, by running k8s-ir from Bazel, actually allows Bazel to do the CPU+Memory scheduling. This solves the problem where you have two schedulers that share resources.
+Finally, by running k8s-ir from Bazel, actually allows Bazel to do the CPU+Memory scheduling. This solves the problem where you have two schedulers that share resources. 
 
 ## Software Correctness
 

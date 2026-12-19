@@ -77,6 +77,19 @@ bazel test --jobs=2 --nocache_test_results --test_output=all //tests/volume:bloc
 bazel test --jobs=2 --local_test_jobs=1 --runs_per_test=5 --test_output=all //tests/state:left //tests/state:cow
 ```
 
+## Run many database tests
+
+Set `worker = True` on sibling `k8s_run` recipes to prepare fixtures with persistent Bazel workers. The workers preload the runner and fork a fresh child for each recipe. Each `k8s_test` still gets a private database, API server and Bazel result. The pool runs locally and shares expanded read-only layers with the tests.
+
+```bash
+bazel test --jobs=2 --local_test_jobs=2 --strategy=K8sFixture=worker \
+  --worker_max_instances=K8sFixture=2 //tests/workers:cow
+```
+
+This runs eight SQL scenarios against eight order limits. Two workers can prepare different limits at the same time. Bazel schedules up to two tests at once within the same two-job budget. Editing one SQL scenario reruns eight of the 64 tests. Unchanged fixtures can skip the workers entirely.
+
+Run `tests/workers/benchmark.sh sample` for one limit on both storage backends, or `tests/workers/benchmark.sh full` for all 128 checks and a cached rerun. See `tests/workers/README.md` for the measurement details.
+
 ## PostgreSQL example
 
 For new application tests, use the [reusable Bazel rules](fixtures.html#build-a-postgresql-fixture) to reuse a prepared PostgreSQL volume in the Market list browser test.

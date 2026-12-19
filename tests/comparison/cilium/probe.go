@@ -1,5 +1,5 @@
-// One static binary for both clusters. Use a fresh TCP connection and verify
-// every HTTP response. Commands travel over a volume, outside the data path.
+// Both clusters use this probe. Throughput batches open fresh connections.
+// Fixed-rate resource windows allow HTTP keep-alive.
 package main
 
 import (
@@ -30,10 +30,11 @@ type batch struct {
 	URL    string
 	N      int
 	Status int
+	RPS    int
 }
 
 func measure(b batch) map[string]any {
-	client := http.Client{Timeout: 2 * time.Second, Transport: &http.Transport{DisableKeepAlives: true, DialContext: dial},
+	client := http.Client{Timeout: 2 * time.Second, Transport: &http.Transport{DisableKeepAlives: b.RPS == 0, DialContext: dial},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	if b.N == 1 {
 		client.Timeout = 750 * time.Millisecond
@@ -42,6 +43,10 @@ func measure(b batch) map[string]any {
 	timeouts := 0
 	start := time.Now()
 	for i := range samples {
+		if b.RPS > 0 {
+			// Schedule against a fixed clock so response time does not change the offered load.
+			time.Sleep(time.Until(start.Add(time.Duration(i) * time.Second / time.Duration(b.RPS))))
+		}
 		t := time.Now()
 		resp, err := client.Get(b.URL)
 		if err != nil {

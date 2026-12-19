@@ -135,6 +135,46 @@ def delta(before, after):
     return {k: (after[k] - before[k]) * 1000 / os.sysconf("SC_CLK_TCK") for k in before.keys() & after.keys()}
 
 
+def guest_sample():
+    # Include the kernel, BPF, container runtime, client and server on both sides.
+    cpu = list(map(int, Path("/proc/stat").read_text().splitlines()[0].split()[1:]))
+    memory = {}
+    for line in Path("/proc/meminfo").read_text().splitlines():
+        key, value = line.split(":", 1)
+        if key in ("MemTotal", "MemAvailable"):
+            memory[key] = int(value.split()[0])
+    return {
+        "time": time.monotonic(),
+        "busy_ticks": sum(cpu[:3]) + cpu[5] + cpu[6],
+        "steal_ticks": cpu[7],
+        "used_kib": memory["MemTotal"] - memory["MemAvailable"],
+    }
+
+
+def measure_resources(requests, replies, svc, rps):
+    seconds = 60
+    samples = [guest_sample()]
+    if rps:
+        command = {"URL": f"http://{svc}/public", "Status": 200, "N": rps * seconds, "RPS": rps}
+        os.write(requests, json.dumps(command).encode() + b"\n")
+
+    for offset in range(5, seconds + 1, 5):
+        time.sleep(max(0, samples[0]["time"] + offset - time.monotonic()))
+        samples.append(guest_sample())
+
+    result = {"rps": rps, "samples": samples, "ticks_per_second": os.sysconf("SC_CLK_TCK")}
+    if rps:
+        if not select.select([replies], [], [], 2)[0]:
+            raise TimeoutError("paced probe did not finish")
+        batch = json.loads(os.read(replies, 4096))
+        if (batch.get("n") != rps * seconds or batch["timeouts"] or
+                abs(batch["seconds"] - seconds) > 0.1):
+            raise RuntimeError(f"missed the requested load: {batch}")
+        result["batch"] = batch
+    print("resource window", rps, "requests/s complete")
+    return result
+
+
 def new_client(phase):
     directory = exchange / phase
     directory.mkdir()
@@ -188,9 +228,10 @@ def run():
         print("warmup", warmup)
         if phase == "http":
             _, results["pss_kib"] = snapshot(True)
-            start = snapshot()[0]
-            time.sleep(10)
-            results["idle_ms_10s"] = delta(start, snapshot()[0])
+            # Let startup work settle, then compare identical wall time and load.
+            time.sleep(20)
+            results["resources"] = [measure_resources(requests, replies, svc, rate)
+                                    for rate in (0, 100)]
         batches = []
         for _ in range(5):
             before = snapshot()[0]

@@ -1,5 +1,5 @@
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
-load("@tools//:paths.bzl", "BUSYBOX", "TEST_PATH")
+load("@tools//:paths.bzl", "BUSYBOX", "PYTHON", "TEST_PATH")
 load("@policy_tools//:paths.bzl", "GO", "KMOD", "KMOD_PATHS")
 
 # Cold packaging and warm VM runs have independent cache keys.
@@ -48,4 +48,14 @@ sh_test(
     env = {"PATH": TEST_PATH},
     tags = ["manual", "local", "exclusive"],
     timeout = "long",
+)
+
+sh_test(
+    name = "resource_results",
+    srcs = ["//build:cluster.sh"],
+    args = [PYTHON + "/bin/python3", "$(location report_test.py)"],
+    data = ["report.py", "report_test.py"] + glob(["results/resources/*.json"]),
+    env = {"PATH": TEST_PATH},
+    size = "small",
+    tags = ["no-remote-exec"],
 )
