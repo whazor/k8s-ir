@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="302" viewBox="0 0 960 302" role="img" aria-labelledby="title desc">
+  <title id="title">Cluster overhead with Immich running</title>
+  <desc id="desc">k8s-ir with eBPF used 7 mCPU at idle and 37.2 MiB of memory. K3s used 37 mCPU and 625 MiB. Both bar scales start at zero.</desc>
+  <defs>
+    <linearGradient id="orange">
+      <stop stop-color="#fc520e"/>
+      <stop offset="1" stop-color="#ffab61"/>
+    </linearGradient>
+    <pattern id="ticks" width="8" height="24" patternUnits="userSpaceOnUse">
+      <rect width="1.5" height="24" fill="#161719"/>
+    </pattern>
+    <g id="track">
+      <rect width="400" height="24" fill="#303136"/>
+      <rect width="400" height="24" fill="url(#ticks)"/>
+    </g>
+    <g id="baseline">
+      <rect width="400" height="24" fill="#a5a9b5"/>
+      <rect width="400" height="24" fill="url(#ticks)"/>
+    </g>
+  </defs>
+  <rect width="960" height="302" rx="18" fill="#161719"/>
+  <g font-family="Inter,Arial,sans-serif" fill="#f6f6f5" font-size="21">
+    <g font-weight="700" font-size="28">
+      <text x="40" y="54" fill="#ff8b4e">k8s-ir (eBPF)</text>
+      <text x="920" y="54" text-anchor="end">K3s</text>
+    </g>
+    <path d="M40 77H920" stroke="#393a40"/>
+    <g text-anchor="middle" font-weight="600">
+      <text x="480" y="132">Idle CPU</text>
+      <text x="480" y="230">Memory (PSS)</text>
+      <g fill="#ff995f" font-size="19">
+        <text x="480" y="160">81% less</text>
+        <text x="480" y="258">94% less</text>
+      </g>
+    </g>
+    <g fill="#ff995f" font-weight="600">
+      <text x="386" y="123" text-anchor="end">7 mCPU</text>
+      <text x="386" y="221" text-anchor="end">37.2 MiB</text>
+    </g>
+    <g fill="#dddfe6">
+      <text x="574" y="123">37 mCPU</text>
+      <text x="574" y="221">625 MiB</text>
+    </g>
+  </g>
+  <!-- Independent linear scales, each normalized to the K3s measurement. -->
+  <g transform="translate(386 138) scale(-0.865 1)">
+    <use href="#track"/>
+    <rect width="75.676" height="24" fill="url(#orange)"/>
+    <rect width="75.676" height="24" fill="url(#ticks)"/>
+    <g transform="translate(0 98)">
+      <use href="#track"/>
+      <rect width="23.808" height="24" fill="url(#orange)"/>
+      <rect width="23.808" height="24" fill="url(#ticks)"/>
+    </g>
+  </g>
+  <g transform="translate(574 138) scale(0.865 1)">
+    <use href="#baseline"/>
+    <use href="#baseline" y="98"/>
+  </g>
+</svg>

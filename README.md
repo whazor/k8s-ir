@@ -1,23 +1,32 @@
 # k8s-ir (maybe kirs?)
 
-Most people don't run Kubernetes in their CI testing.
+k8s-ir is a single-node Kubernetes implementation for local development and CI.
+Start a fresh cluster for each test so parallel jobs can use the same resource
+names and a failed run can't leave state behind for the next one.
 
-Why? It is too slow to spin up a cluster. So they have existing environments running.
+## Why use it for tests?
 
-This project aims to be a fast implementation of Kubernetes, including decent networking with netpols.
+- **Fast startup.** With a prepared image, median time from server launch
+  was **19.6 ms** to API readiness and **63.2 ms** to the first completed Pod.
+- **Reuse images across fresh clusters.** Preparing images once cut the
+  Immich upload and Pod replacement test from **50.4 s to about 26 s**.
+  Each run still installed the chart and migrated PostgreSQL.
+- **Skip unchanged tests.** A warm Bazel run reused **132 of 132** test
+  results without starting any clusters.
 
-To make achieve fastness:
+### Cluster overhead with Immich running
 
-- Implemented in LLVM-IR. Zero safety guarantees.
-- Image re-use
-- Process snapshotting (TODO)
-- Volume write on copy (TODO)
+![k8s-ir with eBPF used 7 mCPU at idle and 37.2 MiB of memory, compared with 37 mCPU and 625 MiB for K3s.](docs/assets/immich-overhead.svg)
 
-Ideally this project is stable enough to run within test suites and locally, but not in production.
+Both clusters ran Immich. The chart counts only the CPU and memory used by
+the cluster and container runtime. It excludes usage by Immich, its dependencies and Flux.
+Idle CPU is averaged over 30 quiet seconds. The k8s-ir values are medians
+from three fresh VMs. The K3s values come from one earlier run.
+[See how we measured overhead.](docs/pages/11-benchmarks.md#immich-with-cached-sqlite-statements)
 
----
-
-Everything below is maintained by GPT-6.3-Astra.
+k8s-ir is written in LLVM IR and offers no safety guarantees. Use it for
+trusted development and test workloads only. Process snapshots and
+copy-on-write volumes are planned.
 
 Run `bazel run //docs:serve -- 8000` to browse the [documentation](http://127.0.0.1:8000).
 See [docs/README.md](docs/README.md) to add a guide or build the static site.
