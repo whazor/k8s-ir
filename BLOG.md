@@ -43,7 +43,7 @@ While I value correctness and also human understanding, for developer testing I 
 
 Here comes the disclaimers:
 
-1. Do **not** recommend to run this project in **production**
+1. Do **not** run in **production**
 2. Only run code you trust
 
 Additionally, vibe-coding a project like this was only possible because of all the open-source efforts of Kubernetes and Cilium. In particular the re-using of their test suites.
