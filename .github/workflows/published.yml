@@ -13,7 +13,7 @@ jobs:
     timeout-minutes: 10
     steps:
       # No checkout or local package. Exercise the same path as a downstream job.
-      - uses: whazor/k8s-ir@v0.1.0
+      - uses: whazor/k8s-ir@v0.1.1
         id: cluster
         with:
           image: registry.k8s.io/e2e-test-images/busybox:1.37.0-1
