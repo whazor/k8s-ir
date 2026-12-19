@@ -6,7 +6,14 @@ mkdir -p "$root"/{bin,sys,proc,dev,tmp,run,etc}
 cp -L "$2" "$root/server"
 cp -L "$3" "$root/bin/busybox"
 ln -s busybox "$root/bin/sh"
-cp tests/network/check.py build/cluster.py "$root/"
+cp build/cluster.py "$root/"
+cp "${7:-tests/network/check.py}" "$root/check.py"
+if [[ $# -ge 8 ]]; then
+    cp "$8" "$root/fixture.json"
+    cp tests/cilium/pod.py "$root/pod.py"
+    "$9" req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 1 -subj /CN=auth.test \
+        -addext subjectAltName=DNS:auth.test -keyout "$root/key.pem" -out "$root/crt.pem"
+fi
 # Include only the runtime and its shared libraries. No host filesystem
 # mounts, network devices or elevated privileges are needed by QEMU.
 for file in "$4/bin/python3" "$5" "$6"; do install -D "$file" "$root$file"; done
@@ -48,11 +55,14 @@ cat > "$root/init" <<'INIT'
 /bin/busybox mkdir /system
 /bin/busybox mount -t tmpfs tmpfs /system
 /bin/busybox cp -a /bin /etc /sys /proc /dev /tmp /run /nix /server /check.py /cluster.py /guest /*.ko /system/
+if [ -f /fixture.json ]; then /bin/busybox cp /pod.py /fixture.json /key.pem /crt.pem /system/; fi
 exec /bin/busybox switch_root /system /guest
 INIT
 chmod +x "$root/init" "$root/guest"
 (cd "$root"; find . -print0 | cpio --null --quiet -o -H newc --owner=0:0) > "$TEST_TMPDIR/initrd"
-timeout 110 "$qemu" -accel tcg -cpu max -smp 1 -m 768 -nodefaults -display none -serial stdio \
+accel=tcg cpu=max
+if [[ -w /dev/kvm ]]; then accel=kvm cpu=host; fi
+timeout 160 "$qemu" -accel "$accel" -cpu "$cpu" -smp 1 -m 768 -nodefaults -display none -serial stdio \
     -nic none -no-reboot -kernel "$kernel" -initrd "$TEST_TMPDIR/initrd" \
     -append 'console=ttyS0 rdinit=/init panic=-1 quiet' | tee "$TEST_TMPDIR/console"
 grep -q '^NETWORK_VM_PASS' "$TEST_TMPDIR/console"

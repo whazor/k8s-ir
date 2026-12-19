@@ -140,12 +140,12 @@ The launcher runs the Nix-provided `ip` in batch mode to configure links.
 No host interface, route or firewall changes are needed.
 
 Pods receive addresses in `10.42.0.2–254`. A Service can select Pods by
-labels in its own namespace and expose one IPv4 TCP port with a numeric
-target port or a named container port. ClusterIPs are allocated from `10.43.0.2–254`. The resolver at
-`10.42.0.1` answers UDP A queries for Service names such as `web`,
+labels in its own namespace and expose up to eight IPv4 TCP ports with numeric
+or named targets. ClusterIPs are allocated from `10.43.0.2–254`. The resolver at
+`10.42.0.1` answers UDP and TCP queries for Service names such as `web`,
 `web.default` and `web.default.svc.cluster.local`. Bare names use the
 source Pod's namespace. The proxy and BPF map each support up to 64
-backends per Service. The OCI catalog routes to ready backends. The single-image bundle uses running processes.
+backends per port. The OCI catalog routes to ready backends. The single-image bundle uses running processes.
 The rootless proxy opens a second connection, so the backend sees the
 bridge address. The eBPF hook rewrites the Pod's destination directly.
 
@@ -159,9 +159,11 @@ children into that cgroup. The server owns the link and map and releases
 them on exit. A failed setup aborts startup. Use a dedicated VM for this
 privileged mode. The development API allows anonymous callers by default.
 
-These single-node networks provide no external egress, host ingress,
-NetworkPolicy, IPv6, UDP Services, headless Services or API Service routing.
-Use them only for trusted workloads. Pods can communicate directly.
+In eBPF mode, [Cilium policies](docs/pages/05-policies.md) can restrict Pod
+traffic by labels, ports, DNS names and HTTP paths. External TCP requires
+explicit operator configuration. Run `bazel test --jobs=2 //tests/cilium:all_policies`
+for the upstream and Biohazard fixtures. Host ingress, Kubernetes NetworkPolicy,
+IPv6 and UDP Services remain unsupported. Use trusted test workloads.
 
 ## Test GitOps changes
 
@@ -324,7 +326,7 @@ The server entry point, eBPF program and generated bindings have their own rules
 The [`sqlite_program` rule](build/sqlite.bzl) generates LLVM storage for
 prepared statements and runners for SQL scripts. When Bazel links the server,
 it runs `--check-sql` against an in-memory database with the server's schema
-and custom functions. Each live server prepares the five shared statements
+and custom functions. Each live server prepares shared statements
 at startup and the scripts on first use. Later requests and timer ticks reuse
 the handles on that connection. Run `bazel test //tests/sqlite` to check reuse,
 rollback and retry.
@@ -338,13 +340,14 @@ rollback and retry.
 | `pkg/controllers` | Native replica reconciliation and storage queries |
 | `pkg/runtime` | Rootless crun process launch, reaping and Pod status |
 | `pkg/network` | Namespace setup, Service address allocation, DNS, proxy and eBPF program |
+| `pkg/policy` | Policy admission, identity and port decisions, DNS grants and HTTP/TLS inspection |
 | `pkg/watch` | Watch streams, selectors and bounded event history |
 | `pkg/linux`, `tools/bindgen` | [Header imports and C wrapper generation](tools/bindgen/README.md) |
 | `images`, `tools/nix`, `tools/oci` | Sample Nix image, bundle preparation and pinned OCI catalog |
 | `build`, `tests` | Bazel rules, Nix toolchain selection and verification |
 
-The server is handwritten LLVM IR linked with Clang-generated C bindings and
-embedded SQL. SQLite still implements parts of admission, object mutation,
+The server links handwritten LLVM IR, Clang-compiled policy modules, generated
+C bindings and embedded SQL. SQLite implements parts of admission, object mutation,
 authorization queries and status changes. The executable uses libevent,
 OpenSSL, SQLite, libbpf and crun. Python runs build, preparation and test tooling.
 Kubernetes, kubectl and K3s are outside the server dependency graph.

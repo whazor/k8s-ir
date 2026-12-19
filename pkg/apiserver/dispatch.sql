@@ -330,6 +330,16 @@ UPDATE operation SET payload=pruned_object.doc,method=iif(method=256,8,method) F
  WHERE instr(resource,'.') AND code<300 AND method IN(2,8,256);
 UPDATE operation SET code=422 WHERE code<300 AND resource='customresourcedefinitions'
  AND method IN(2,8,256) AND (SELECT sub FROM route) IS NULL AND EXISTS(SELECT 1 FROM invalid_definition);
+-- Validate the effective object after merge, JSON Patch and mutation.
+UPDATE operation SET code=policy_admit(resource,ns,
+    CASE WHEN method=256 THEN json_patch(prior,payload) ELSE payload END,
+    prior,(SELECT principal FROM access_result),code)
+ WHERE method IN (2,8,256) AND code<300 AND (SELECT sub FROM route) IS NULL
+ AND resource IN ('ciliumnetworkpolicies','ciliumclusterwidenetworkpolicies',
+  'pods','replicationcontrollers','replicasets','deployments','statefulsets','daemonsets','jobs','podtemplates','namespaces');
+UPDATE operation SET code=422 WHERE resource='customresourcedefinitions'
+ AND method IN (2,8,256) AND code<300 AND
+ (name IN ('ciliumnetworkpolicies.cilium.io','ciliumclusterwidenetworkpolicies.cilium.io') OR payload->>'$.spec.group'='cilium.io');
 -- end-write
 INSERT INTO output SELECT code,json_object('kind','Status','apiVersion','v1','code',code,
  'status','Failure','message',coalesce((SELECT message FROM review WHERE message IS NOT NULL LIMIT 1),coalesce(resource,(SELECT path FROM route))||' '||ifnull(name,'')||' (HTTP '||code||')'),

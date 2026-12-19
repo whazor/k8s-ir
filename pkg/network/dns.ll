@@ -1,3 +1,5 @@
+declare i1 @dns_intercept(ptr, i32, ptr, i32)
+declare i1 @dns_permitted(i32, ptr, i32, i32)
 @lookup = external constant i8
 @resolver = internal global ptr null
 declare void @network_address(ptr, i64, i32, i32)
@@ -74,11 +76,17 @@ query:
   %typep = call ptr @c_evdns_server_question_type(ptr %q)
   %type = load i32, ptr %typep
   call i32 @c_sqlite3_bind_int(ptr %st, i32 3, i32 %type)
+  %handled = call i1 @dns_intercept(ptr %request, i32 %slot, ptr %name, i32 %type)
+  br i1 %handled, label %answered, label %local
+answered:
+  call i32 @c_sqlite3_clear_bindings(ptr %st)
+  ret void
+local:
   %section = call i32 @c_EVDNS_ANSWER_SECTION()
   %data = alloca [261 x i8]
   br label %step
 step:
-  %seen = phi i1 [false, %query], [true, %record]
+  %seen = phi i1 [false, %local], [true, %record]
   %result = call i32 @c_sqlite3_step(ptr %st)
   switch i32 %result, label %error [i32 100, label %found i32 101, label %finish]
 found:
@@ -230,6 +238,9 @@ question:
 resolve:
   %n = sub i64 %pos, 1
   %n32 = trunc i64 %n to i32
+  %allowed_name = call i1 @dns_permitted(i32 %slot, ptr %name, i32 %n32, i32 6)
+  br i1 %allowed_name, label %permitted, label %bad
+permitted:
   %qtype = getelementptr i8, ptr %buf, i64 %start
   %rawtype = load i16, ptr %qtype, align 1
   %type16 = call i16 @c_ntohs(i16 %rawtype)
@@ -246,8 +257,8 @@ resolve:
   call i32 @c_sqlite3_bind_int(ptr %st, i32 3, i32 %type)
   br label %step
 step:
-  %answers = phi i16 [0, %resolve], [%inc, %record]
-  %cursor = phi i64 [%qend, %resolve], [%advance, %record]
+  %answers = phi i16 [0, %permitted], [%inc, %record]
+  %cursor = phi i64 [%qend, %permitted], [%advance, %record]
   %rc = call i32 @c_sqlite3_step(ptr %st)
   %row = icmp eq i32 %rc, 100
   %allowed = icmp ule i64 %cursor, 65263

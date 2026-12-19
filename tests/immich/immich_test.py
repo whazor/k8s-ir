@@ -178,11 +178,13 @@ def exercise(tmp, host, procs):
         run(kubectl, "delete", "pod", "-n", ns, old["name"], "--wait=false")
         for _ in range(90):
             new = pod(ns, name)
-            if new and new["uid"] != old["uid"]:
+            # Losing Postgres can restart Immich too. Wait for its HTTP
+            # readiness probe before signing in through the Service again.
+            if new and new["uid"] != old["uid"] and pod("media", "immich-server"):
                 break
             time.sleep(1)
         else:
-            raise TimeoutError("No replacement for " + name)
+            raise TimeoutError("Replacement or Immich server not ready after replacing " + name)
         assert api(path)["metadata"]["uid"] == pvc["metadata"]["uid"]
         print(name, old["uid"], "->", new["uid"], flush=True)
         verify()

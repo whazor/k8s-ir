@@ -53,6 +53,12 @@ define internal void @accept_tcp(ptr %listener, i32 %fd, ptr %remote, i32 %lengt
   %len = trunc i64 %n to i32
   %sa = alloca i8, i64 %n, align 16
   call void @network_address(ptr %sa, i64 %n, i32 %ip, i32 %port)
+  call void @relay_tcp(ptr %base, i32 %fd, i32 -1, ptr %sa, i32 %len)
+  ret void
+}
+
+; An optional upstream socket can belong to a separate network namespace.
+define void @relay_tcp(ptr %base, i32 %fd, i32 %upstream, ptr %sa, i32 %len) {
   %flags = call i32 @c_BEV_OPT_CLOSE_ON_FREE()
   %pair = call ptr @c_calloc(i64 1, i64 24)
   %oom = icmp eq ptr %pair, null
@@ -62,7 +68,7 @@ front:
   %no_a = icmp eq ptr %a, null
   br i1 %no_a, label %drop, label %back
 back:
-  %b = call ptr @c_bufferevent_socket_new(ptr %base, i32 -1, i32 %flags)
+  %b = call ptr @c_bufferevent_socket_new(ptr %base, i32 %upstream, i32 %flags)
   %no_b = icmp eq ptr %b, null
   br i1 %no_b, label %release, label %connect
 connect:
@@ -80,10 +86,12 @@ failed:
   call void @c_bufferevent_free(ptr %b)
   br label %release
 release:
+  call i32 @c_close(i32 %upstream)
   call void @c_bufferevent_free(ptr %a)
   call void @c_free(ptr %pair)
   ret void
 drop:
+  call i32 @c_close(i32 %upstream)
   call i32 @c_close(i32 %fd)
   call void @c_free(ptr %pair)
   ret void

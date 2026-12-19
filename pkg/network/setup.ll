@@ -1,3 +1,5 @@
+declare i1 @policy_attach(ptr, i32)
+declare i1 @policy_identity(i32)
 @mode = private constant [15 x i8] c"K8S_IR_NETWORK\00"
 @isolated = private constant [9 x i8] c"isolated\00"
 @rootless = private constant [9 x i8] c"rootless\00"
@@ -153,7 +155,9 @@ hook:
   %ready = icmp ne ptr %link, null
   store i32 %fd, ptr @service_fd
   store i32 %dir, ptr @cgroup
-  ret i1 %ready
+  %protected = call i1 @policy_attach(ptr %object, i32 %dir)
+  %complete = and i1 %ready, %protected
+  ret i1 %complete
 fail:
   ret i1 false
 }
@@ -259,6 +263,9 @@ join:
   %attached = icmp sge i32 %dir, 0
   br i1 %attached, label %move, label %done
 move:
+  %registered = call i1 @policy_identity(i32 %slot)
+  br i1 %registered, label %enroll, label %fail
+enroll:
   %moved = call i1 @write_file(i32 %dir, ptr @procs, ptr @join)
   ret i1 %moved
 done:

@@ -44,6 +44,19 @@ def _tools(ctx):
 
 nix_tools = repository_rule(implementation = _tools, local = True, environ = ["NIX_PATH"])
 
+def _policy_tools(ctx):
+    manifest = _build(ctx, ["--expr", """
+        with import <nixpkgs> {};
+        writeText "policy-test-tools" ''
+          GO = "${go}"
+          YAML = "${python3Packages.pyyaml}"
+        ''
+    """])
+    ctx.file("BUILD.bazel", 'exports_files(["paths.bzl"])')
+    ctx.file("paths.bzl", ctx.read(manifest))
+
+policy_tools = repository_rule(implementation = _policy_tools, local = True, environ = ["NIX_PATH"])
+
 def _image(ctx):
     image = _build(ctx, ["--file", str(ctx.path(ctx.attr.src))])
     ctx.file("BUILD.bazel", 'exports_files(["image"])')

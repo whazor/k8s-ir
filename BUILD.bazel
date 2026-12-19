@@ -8,7 +8,7 @@ filegroup(
 )
 
 # Schema initialization is ordered. Source discovery stays inside each package.
-PACKAGES = ["storage", "apiserver", "admission", "auth", "runtime", "network", "watch", "controllers"]
+PACKAGES = ["storage", "apiserver", "admission", "auth", "runtime", "network", "watch", "controllers", "policy"]
 
 SQL = ["//pkg/%s:sql" % pkg for pkg in PACKAGES]
 
@@ -30,7 +30,7 @@ ir_object(name = "data", src = ":embedded")
 sqlite_program(
     name = "sqlite",
     srcs = SQL,
-    statements = ["input", "lookup_env", "probe_result", "result", "subscribe_sql"],
+    statements = ["credentials", "identities", "policies", "input", "lookup_env", "probe_result", "result", "subscribe_sql"],
     scripts = ["dispatch", "read_dispatch", "expire", "probe_due", "publish", "running", "set_step"],
 )
 

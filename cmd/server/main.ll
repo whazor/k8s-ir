@@ -2,6 +2,8 @@
 ; the callback. Linux x86-64, libevent 2.1, SQLite with JSON enabled.
 @bootstrap = external constant i8
 @schema = external constant i8
+declare i1 @policy_init(ptr, ptr)
+declare i1 @policy_sync(ptr)
 declare i1 @register_uuid(ptr)
 declare i1 @node_capacity(ptr)
 declare i1 @probes(ptr, ptr)
@@ -232,7 +234,9 @@ init:
   %registered = and i1 %ids, %control
   %basic = and i1 %registered, %scheduling
   %hooks = call i1 @admission_init(ptr %db)
-  %initialized = and i1 %basic, %hooks
+  %policy_ok = call i1 @policy_init(ptr %db, ptr %base)
+  %checks = and i1 %basic, %policy_ok
+  %initialized = and i1 %checks, %hooks
   br i1 %initialized, label %bootstrap, label %error
 bootstrap:
   %initial = call i32 @c_sqlite3_exec(ptr %db, ptr @bootstrap, ptr null, ptr null, ptr null)
@@ -279,7 +283,9 @@ network:
   br i1 %started, label %sync, label %fail
 sync:
   %synced = call i1 @network_sync(ptr %db, ptr %base)
-  br i1 %synced, label %cluster_api, label %fail
+  %secure = call i1 @policy_sync(ptr %db)
+  %both_synced = and i1 %synced, %secure
+  br i1 %both_synced, label %cluster_api, label %fail
 cluster_api:
   ; Only serve Pods on the private network when TLS and authentication
   ; were both configured. The original socket remains on host loopback.

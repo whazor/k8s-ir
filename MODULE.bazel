@@ -112,3 +112,9 @@ image_snapshot(name = "immich_images", index = "@immich_assets//:images.json", t
 
 docs_tools = use_repo_rule("//docs:tools.bzl", "docs_tools")
 docs_tools(name = "docs_tools")
+
+# Test inputs only. No Cilium or Envoy dependency in the server.
+policy_tools = use_repo_rule("//build:tools.bzl", "policy_tools")
+policy_tools(name = "policy_tools")
+policy_fixtures = use_repo_rule("//tests/cilium:fixtures.bzl", "policy_fixtures")
+policy_fixtures(name = "cilium_fixtures")

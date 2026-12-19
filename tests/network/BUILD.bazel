@@ -1,3 +1,4 @@
+exports_files(["vm.sh"], visibility = ["//tests/cilium:__pkg__"])
 load("//build:k8s_ir.bzl", "k8s_ir_process_test")
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("@tools//:paths.bzl", "BUSYBOX", "CRUN", "IP", "PYTHON", "TEST_PATH")

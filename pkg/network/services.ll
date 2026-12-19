@@ -22,6 +22,7 @@
 @query = internal global ptr null
 declare ptr @proxy_listen(ptr, ptr)
 declare i1 @start_dns(ptr, ptr)
+declare i1 @policy_sync(ptr)
 declare void @llvm.memset.p0.i64(ptr, i8, i64, i1 immarg)
 declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1 immarg)
 
@@ -163,6 +164,9 @@ done:
 ; Recompute a snapshot after committed writes. Only changed entries cause
 ; map updates or listener changes. Existing TCP sessions stay on their peer.
 define void @refresh_services(ptr %db) {
+  %secure = call i1 @policy_sync(ptr %db)
+  br i1 %secure, label %proceed, label %fail
+proceed:
   %q = load ptr, ptr @query
   %disabled = icmp eq ptr %q, null
   br i1 %disabled, label %done, label %start

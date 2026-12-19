@@ -33,7 +33,7 @@ SELECT reviewing,CASE
  WHEN (SELECT principal FROM identity)='system:admin' THEN 200
  WHEN verb IN ('get','list') AND path IN (SELECT path FROM endpoints) THEN 200
  -- Only the bootstrap administrator can delegate access.
- WHEN api_group IN ('rbac.authorization.k8s.io','admissionregistration.k8s.io') AND verb NOT IN ('get','list','watch') THEN 403
+ WHEN api_group IN ('rbac.authorization.k8s.io','admissionregistration.k8s.io','cilium.io') AND verb NOT IN ('get','list','watch') THEN 403
  WHEN EXISTS(SELECT 1 FROM grants
    WHERE EXISTS(SELECT 1 FROM json_each(rule,'$.verbs') WHERE value IN ('*',verb))
    AND EXISTS(SELECT 1 FROM json_each(rule,'$.apiGroups') WHERE value IN ('*',api_group))
@@ -42,5 +42,5 @@ SELECT reviewing,CASE
        OR item IN (SELECT value FROM json_each(rule,'$.resourceNames')))) THEN 200
  ELSE 403 END AS status FROM request
 )
-INSERT OR REPLACE INTO access_result SELECT 1,iif(reviewing AND status<>401,200,status),status=200
+INSERT OR REPLACE INTO access_result SELECT 1,iif(reviewing AND status<>401,200,status),status=200,(SELECT principal FROM identity)
  FROM decision RETURNING code;

@@ -1,0 +1,77 @@
+load("//build:k8s_ir.bzl", "k8s_ir_test")
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
+load("@tools//:paths.bzl", "BUSYBOX", "CRUN", "IP", "OPENSSL", "PYTHON", "TEST_PATH")
+load("@policy_tools//:paths.bzl", "GO", "YAML")
+load(":fixtures.bzl", "EXPECTATIONS", "UPSTREAM")
+
+CALLBACKS = ["@cilium_fixtures//:" + name + ".go" for name in EXPECTATIONS]
+
+genrule(
+    name = "expectations",
+    srcs = ["oracle/generate.py", "oracle/main.go", "oracle/check.go"] + CALLBACKS,
+    outs = ["expectations.json"],
+    cmd = PYTHON + "/bin/python3 -B $(location oracle/generate.py) " + GO + "/bin/go " +
+          "$(location oracle/main.go) $(location oracle/check.go) " +
+          " ".join(["$(location " + src + ")" for src in CALLBACKS]) + " > $@",
+    tags = ["manual", "no-remote"],
+)
+
+WITH_EXPECTATIONS = [
+    "client_egress_to_echo_deny",
+    "echo_ingress_from_other_client_deny",
+    "echo_ingress_from_other_client",
+    "client_egress_l7_http_method",
+    "echo_ingress_l7_http",
+]
+
+CASES = {name.replace("-", "_"): [name] for name in UPSTREAM}
+CASES.update({
+    "echo_ingress_from_other_client_deny": ["echo-ingress-from-other-client-deny", "allow-all-ingress"],
+    "client_egress_l7_http_method": ["client-egress-l7-http-method", "client-egress-only-dns"],
+    "envoy": ["envoy"],
+    "authentik": ["authentik"],
+    "openclaw": ["openclaw"],
+    "metrics": ["llmkube"],
+    "postgres": ["postgres"],
+    "egress": ["egress", "dns"],
+    "additive": ["echo-ingress-l7-http", "echo-ingress-from-other-client"],
+})
+
+[genrule(
+    name = case + "_manifest",
+    srcs = ["render.py"] + ([":expectations"] if case in WITH_EXPECTATIONS else []) +
+           ["@cilium_fixtures//:" + name + ".yaml" for name in sources],
+    outs = [case + ".json"],
+    cmd = "export PYTHONPATH=$$(echo " + YAML + "/lib/python*/site-packages); " +
+          PYTHON + "/bin/python3 -B $(location render.py) " + case + " " +
+          ("$(location :expectations) " if case in WITH_EXPECTATIONS else "- ") +
+          " ".join(["$(location @cilium_fixtures//:" + name + ".yaml)" for name in sources]) + " > $@",
+    tags = ["manual", "no-remote"],
+) for case, sources in CASES.items()]
+
+[sh_test(
+    name = case,
+    srcs = ["//tests/network:vm.sh"],
+    args = ["$(location @net_vm//:vm.env)", "$(location //:server)", BUSYBOX + "/bin/busybox",
+            PYTHON, IP + "/bin/ip", CRUN + "/bin/crun", "$(location check.py)",
+            "$(location :" + case + "_manifest)", OPENSSL + "/bin/openssl"],
+    data = ["//:server", "//build:cluster.py", "check.py", "pod.py", "@net_vm//:vm.env", ":" + case + "_manifest"],
+    env = {"PATH": TEST_PATH},
+    tags = ["manual", "local"],
+    size = "medium",
+) for case in CASES]
+
+test_suite(name = "connectivity", tests = [":" + x.replace("-", "_") for x in UPSTREAM], tags = ["manual"])
+test_suite(name = "all_policies", tests = [":" + x for x in CASES], tags = ["manual"])
+
+k8s_ir_test(
+    name = "admission",
+    src = "admission.py",
+    users = ["system:admin", "agent"],
+    data = ["//tests:client.py"],
+    env = {
+        "PYTHONPATH": "tests",
+        "K8S_IR_LABEL_GRANTS": json.encode({"agent": {"default": {"authentik.home.arpa/oidc": "allow"}}}),
+    },
+    size = "small",
+)

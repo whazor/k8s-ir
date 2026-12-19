@@ -1,0 +1,20 @@
+load("@tools//:paths.bzl", "BPF", "CLANG", "EVENT_DEV", "JANSSON_DEV", "SQLITE_DEV", "SSL_DEV")
+
+package(default_visibility = ["//:__pkg__"])
+
+# Keep the kernel and userspace ABI in one header, compile each translation
+# unit to IR and optimize across the server/SQLite/libevent boundaries.
+exports_files(["wire.h"], visibility = ["//pkg/network:__pkg__"])
+filegroup(name = "sql", srcs = glob(["*.sql"]))
+
+MODULES = glob(["*.c"])
+[genrule(
+    name = src[:-2],
+    srcs = [src] + glob(["*.h"]),
+    outs = [src[:-2] + ".bc"],
+    cmd = CLANG + "/bin/clang -O1 -Wall -Werror -emit-llvm -c $(location " + src + ") -o $@ " +
+          " ".join(["-I" + dep + "/include" for dep in [BPF, EVENT_DEV, JANSSON_DEV, SQLITE_DEV, SSL_DEV]]),
+    tags = ["no-remote"],
+) for src in MODULES]
+
+filegroup(name = "objects", srcs = [":" + src[:-2] for src in MODULES])
