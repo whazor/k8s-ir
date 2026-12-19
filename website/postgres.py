@@ -12,7 +12,7 @@ def postgres(tools, tmp, files, llvm):
         wrapped = pg / "bin" / ("." + name + "-wrapped")
         shutil.copyfile(wrapped if wrapped.exists() else pg / "bin" / name, dest)
         subprocess.run([tools["patchelf"] + "/bin/patchelf", "--set-interpreter",
-                        "/tmp/ld-linux-aarch64.so.1", dest], check=True)
+                        "/opt/k8s/ld-linux-aarch64.so.1", dest], check=True)
         files["pg/bin/" + name] = dest
     share = pg / "share/postgresql"
     for path in share.rglob("*"):

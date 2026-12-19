@@ -33,7 +33,7 @@ static void handle(struct evhttp_request *req, void *unused) {
     PGresult *r = NULL;
     if (!connect_db()) goto offline;
     if (method == EVHTTP_REQ_GET && !strcmp(path, "/")) {
-        FILE *page = fopen("/tmp/market.html", "r");
+        FILE *page = fopen("/opt/k8s/market.html", "r");
         if (!page) goto offline;
         char buf[4096];
         size_t n;

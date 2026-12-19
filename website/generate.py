@@ -1,6 +1,6 @@
 """Render BLOG.md as the homepage alongside the existing documentation."""
 from pathlib import Path
-from shutil import copytree
+from shutil import copyfile, copytree
 from string import Template
 import hashlib
 import sys
@@ -25,8 +25,13 @@ def publish(name, data):
     return name + "?v=" + hashlib.sha256(data).hexdigest()[:16]
 
 
-demo = (source / "demo.js").read_text()
-for asset in [source / "preview.js", source / "shell.js", guest]:
+# Unkernel appends a per-block query for range caching. Version the path itself.
+with guest.open("rb") as stream:
+    digest = hashlib.file_digest(stream, "sha256").hexdigest()[:16]
+image = f"guest-{digest}.squashfs"
+copyfile(guest, out / image)
+demo = (source / "demo.js").read_text().replace("./guest.squashfs", "./" + image)
+for asset in [source / "preview.js", source / "shell.js"]:
     url = publish(asset.name, asset.read_bytes())
     demo = demo.replace(f'"./{asset.name}"', f'"./{url}"')
 entry = publish("demo.js", demo.encode())

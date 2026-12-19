@@ -27,10 +27,11 @@ const deployments = workloads.map(([name, image, probe]) => {
   };
 });
 
-export const unpackGuest = `
+export const prepareGuest = `
 set -eu
 cd /tmp
-tar xf -
+mkdir -p /opt/k8s
+mount -t squashfs -o ro /dev/wdb /opt/k8s
 echo 'postgres:x:70:70:PostgreSQL:/tmp:/bin/sh' >> /etc/passwd
 echo 'postgres:x:70:' >> /etc/group
 grep -q '^/dev/wda /data ext4 rw' /proc/mounts || { echo 'Cannot mount the browser volume' >&2; exit 1; }

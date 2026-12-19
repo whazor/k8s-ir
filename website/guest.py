@@ -1,12 +1,11 @@
 """Retarget the linked server before optimization and pack its ARM64 ELF closure."""
 from postgres import postgres
-import gzip
+import shutil
 import json
 from pathlib import Path
 import re
 import subprocess
 import sys
-import tarfile
 import tempfile
 
 bitcode, manifest, llvm, clang, kubectl, output = map(Path, sys.argv[1:])
@@ -37,13 +36,13 @@ with tempfile.TemporaryDirectory() as tmp:
                         *["-I" + p + "/include" for p in tools["includes"]],
                         "-c", source / (name + ".c"), "-o", objects[name]], check=True)
     market = Path(tmp) / "market"
-    subprocess.run([Path(tools["lld"]) / "bin/ld.lld", "-s", "-dynamic-linker", "/tmp/" + loader,
+    subprocess.run([Path(tools["lld"]) / "bin/ld.lld", "-s", "-dynamic-linker", "/opt/k8s/" + loader,
                     libs[0] / "crt1.o", objects["market"], "-L" + tools["pq"] + "/lib",
                     *["-L" + str(p) for p in libs], "-levent", "-lpq", "-l:libc.so.6",
                     "-o", market], check=True)
     subprocess.run([clang, "-target", "aarch64-linux-gnu", "-O2", "-Wno-override-module",
                     "-x", "ir", "-", "-c", "-o", obj], input=ir, text=True, check=True)
-    subprocess.run([Path(tools["lld"]) / "bin/ld.lld", "-s", "-dynamic-linker", "/tmp/" + loader,
+    subprocess.run([Path(tools["lld"]) / "bin/ld.lld", "-s", "-dynamic-linker", "/opt/k8s/" + loader,
                     libs[0] / "crt1.o", obj, objects["workloads"], *["-L" + str(p) for p in libs],
                     "-levent_openssl", "-lssl", "-lcrypto", "-levent", "-lsqlite3",
                     "-ljansson", "-lbpf", "-l:libc.so.6", "-o", server], check=True)
@@ -62,11 +61,12 @@ with tempfile.TemporaryDirectory() as tmp:
     files["market.html"] = source / "market.html"
     files["postgres.sh"] = source / "postgres.sh"
     files["kubectl"] = kubectl
-    with gzip.GzipFile(output, "wb", mtime=0, compresslevel=5) as stream, \
-            tarfile.open(fileobj=stream, mode="w", format=tarfile.USTAR_FORMAT) as tar:
-        for name, path in sorted(files.items()):
-            info = tarfile.TarInfo(name)
-            info.mode = 0o755
-            info.size = path.stat().st_size
-            with path.open("rb") as f:
-                tar.addfile(info, f)
+    root = Path(tmp) / "root"
+    for name, path in sorted(files.items()):
+        dest = root / name
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(path, dest)
+        dest.chmod(0o755)
+    subprocess.run([tools["squashfs"] + "/bin/mksquashfs", root, output,
+                    "-noappend", "-all-root", "-all-time", "0", "-mkfs-time", "0",
+                    "-processors", "2", "-no-progress", "-comp", "gzip"], check=True)

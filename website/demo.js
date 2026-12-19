@@ -1,4 +1,4 @@
-import {watchPreview, unpackGuest} from "./preview.js";
+import {watchPreview, prepareGuest} from "./preview.js";
 import { startShell, monitor } from "./shell.js";
 const state = document.querySelector("#state");
 const output = document.querySelector("#output");
@@ -44,33 +44,24 @@ async function send() {
 
 async function boot() {
   const {createKernel, serveWasiPrograms} = await import("./unkernel/web.mjs");
-  const download = fetch("./server.tgz").then(response => {
-    if (!response.ok) throw Error("Server download failed: " + response.status);
-    return response;
-  });
   const storage = document.querySelector("#storage");
-  const kernel = createKernel({
+  vm = await createKernel({
     memoryMiB: 640, worker: true,
-    disks: [{kind: "data", template: "bundled", backend: "opfs", name: "k8s-ir-postgres"}],
+    disks: [
+      {kind: "data", template: "bundled", backend: "opfs", name: "k8s-ir-postgres"},
+      {kind: "http", readOnly: true, url: new URL("./guest.squashfs", import.meta.url).href},
+    ],
     onDiskError: () => { storage.textContent = "Volume error. Changes may not be saved."; },
   });
-  const [guest, response] = await Promise.all([kernel, download]).catch(error => {
-    kernel.then(guest => guest.stop(), () => {});
-    throw error;
-  });
-  vm = guest;
   if (vm.disks[0]?.backend !== "opfs") {
     storage.textContent = "Temporary volume. Close other demo tabs and restart to use browser storage.";
   }
   serveWasiPrograms(vm.vsock);
-  status("Loading guest…");
-  const bytes = response.body.pipeThrough(new DecompressionStream("gzip"));
-  const unpack = await vm.exec("/bin/sh", ["-c", unpackGuest], {
-    input: new Uint8Array(await new Response(bytes).arrayBuffer()),
-  });
-  if (unpack.exitCode !== 0) throw Error(unpack.stderr || "Cannot unpack server");
+  status("Mounting tools…");
+  const setup = await vm.exec("/bin/sh", ["-c", prepareGuest]);
+  if (setup.exitCode !== 0) throw Error(setup.stderr || "Cannot mount guest filesystems");
   status("Starting k8s-ir…");
-  const server = await vm.spawn("/bin/sh", ["-c", "K8S_IR_IMAGES=/tmp/images LD_LIBRARY_PATH=/tmp exec /tmp/k8s-ir 8080"], {pty: false});
+  const server = await vm.spawn("/bin/sh", ["-c", "K8S_IR_IMAGES=/tmp/images LD_LIBRARY_PATH=/opt/k8s exec /opt/k8s/k8s-ir 8080"], {pty: false});
   const errors = new Response(server.stderr).text();
   const stdout = server.stdout.getReader();
   const first = await stdout.read();

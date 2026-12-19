@@ -60,8 +60,8 @@ void launch(sqlite3_context *ctx, int argc, sqlite3_value **args) {
     int uid = pg ? 70 : 71;
     if (setgroups(0, NULL) || setgid(uid) || setuid(uid) ||
         prctl(PR_SET_PDEATHSIG, SIGTERM)) _exit(126);
-    if (pg) execl("/bin/sh", "sh", "/tmp/postgres.sh", NULL);
-    else execl("/tmp/market", "market", NULL);
+    if (pg) execl("/bin/sh", "sh", "/opt/k8s/postgres.sh", NULL);
+    else execl("/opt/k8s/market", "market", NULL);
     perror("launch");
     _exit(127);
 }

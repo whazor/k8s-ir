@@ -3,12 +3,19 @@
 Run `bazel run //website:serve -- 8000` and open
 [Try k8s-ir](http://127.0.0.1:8000/try.html) in Chromium. The static build
 (`bazel build //website`) is in `bazel-bin/website/site`. Serve it from
-localhost or HTTPS with JavaScript and WebAssembly MIME types. No backend
-or external network bridge is needed. The article loads without the guest.
+localhost or HTTPS with JavaScript and WebAssembly MIME types and support
+for HTTP byte ranges (206 Partial Content). The article loads without the guest.
 
 The demo boots the [Unkernel](https://github.com/pithings/unkernel) base
 image in a worker. Bazel retargets the linked server IR to ARM64 before
 optimization and bundles the dynamic loader and libraries from Nix.
+The kernel keeps its bundled initramfs. A second block device, `/dev/wdb`,
+mounts the compressed SquashFS image read-only at `/opt/k8s`. Unkernel
+fetches blocks over HTTP as the guest accesses the programs, libraries
+and PostgreSQL resources. The image filename includes a content hash
+so browsers can cache ranges across reloads. The PostgreSQL disk stays
+on `/dev/wda`.
+
 The guest build uses `llvm-extract` to replace the native launcher, networking
 and architecture-specific open flags with `workloads.c`. The two bundled
 programs run under separate user IDs in one Linux guest. They share its
@@ -87,18 +94,22 @@ The graphs cover the last minute of the whole Linux guest, including
 kubectl, the in-memory filesystem and the API server. CPU is the busy
 fraction between successive /proc/stat samples, excluding idle and I/O
 wait. Memory is MemTotal minus MemAvailable from /proc/meminfo.
+Memory and volume graphs scale from zero to fit the last minute of samples.
 
-The colored bands show k8s-ir, PostgreSQL (including initdb), Market and
-the remaining guest usage. Each second the sampler reads user and system
-ticks from `/proc/PID/stat` and proportional memory from `smaps_rollup`,
-so PostgreSQL workers share the cost of shared pages. Other includes the
-shell, kubectl, kernel, tmpfs and work by processes that exit between
-samples. Process shares are approximate and capped at the guest total.
+Each second the sampler reads CPU ticks from `/proc/PID/stat` and
+proportional memory (PSS) from `smaps_rollup` for k8s-ir, PostgreSQL
+(including initdb) and Market. Shared pages count proportionally toward
+each process. **tmpfs & shared** uses the guest's `Shmem` counter minus
+the apps' combined `Pss_Shmem` so those pages count only once.
+**Linux & tools** is the remaining guest usage, including the kernel,
+shell, kubectl and work by processes that exit between samples.
+Process shares are approximate and capped at the guest total.
 
 Volumes samples allocated blocks with `df -k /data /tmp` every three
 seconds. The PostgreSQL figure includes ext4 overhead on its dedicated
-disk. The tmpfs figure includes the unpacked guest binaries and libraries.
-Some of these pages also count toward guest memory.
+disk. The tmpfs figure covers writable runtime files in `/tmp`. The
+read-only tools image is excluded from writable volume usage.
+Guest memory excludes host-side browser caches and WebAssembly overhead.
 
 ## Deploy
 

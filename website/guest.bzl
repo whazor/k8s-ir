@@ -11,6 +11,8 @@ def _guest(ctx):
           pg = arm.postgresql_17;
           pq = arm.postgresql_17.lib;
           patchelf = host.patchelf;
+          squashfs = host.squashfsTools;
+          httpd = host.darkhttpd;
           includes = with arm; [ glibc.dev linuxHeaders libevent.dev postgresql_17.dev sqlite.dev ];
           libraries = with arm; [
             glibc.out libevent.out libevent.openssl sqlite.out jansson.out
@@ -23,5 +25,6 @@ def _guest(ctx):
         fail(result.stderr)
     ctx.file("BUILD.bazel", 'exports_files(["manifest.json"])')
     ctx.file("manifest.json", ctx.read("result"))
+    ctx.file("tools.bzl", "HTTPD = %s" % repr(json.decode(ctx.read("result"))["httpd"] + "/bin/darkhttpd"))
 
 guest_tools = repository_rule(implementation = _guest, local = True, environ = ["NIX_PATH"])

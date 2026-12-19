@@ -2,8 +2,8 @@ import {Terminal} from "./xterm.mjs";
 import {FitAddon} from "./addon-fit.mjs";
 
 const init = `
-export PGUSER=postgres PGHOST=127.0.0.1 LD_LIBRARY_PATH=/tmp
-export HOME=/tmp PATH=/tmp:/tmp/pg/bin:$PATH KUBECONFIG=/tmp/config
+export PGUSER=postgres PGHOST=127.0.0.1 LD_LIBRARY_PATH=/opt/k8s
+export HOME=/tmp PATH=/opt/k8s:/opt/k8s/pg/bin:$PATH KUBECONFIG=/tmp/config
 cd "$HOME"
 cat > "$KUBECONFIG" <<'CONFIG'
 apiVersion: v1
@@ -92,12 +92,14 @@ export async function startShell(vm) {
   await done;
 }
 
-const groups = [
+const apps = [
   ["k8s-ir", "#f47736"], ["PostgreSQL", "#5289db"],
-  ["Market", "#20ac83"], ["Other", "#9299a8"],
+  ["Market", "#20ac83"],
 ];
+const system = ["Linux & tools", "#9299a8", "Kernel, shell, kubectl and remaining guest activity"];
+const shared = ["tmpfs & shared", "#a176d4", "Shared memory and tmpfs pages outside the app totals"];
 
-function graph(id, unit, series = groups) {
+function graph(id, unit, series) {
   const figure = document.getElementById(id);
   const label = figure.querySelector("output");
   const svg = figure.querySelector("svg");
@@ -105,13 +107,14 @@ function graph(id, unit, series = groups) {
   legend.className = "legend";
   figure.append(legend);
   svg.innerHTML = '<path d="M0 2H400M0 40H400M0 78H400" stroke="var(--line)" stroke-dasharray="4 4"/>';
-  const bands = series.map(([name, color]) => {
+  const bands = series.map(([name, color, description]) => {
     const path = document.createElementNS(svg.namespaceURI, "path");
     path.setAttribute("fill", color);
     svg.append(path);
     const item = document.createElement("span");
     item.style.setProperty("--color", color);
     item.textContent = name;
+    if (description) item.title = description;
     const value = document.createElement("output");
     item.append(value);
     legend.append(item);
@@ -129,7 +132,7 @@ function graph(id, unit, series = groups) {
     let height = 0;
     points.push({now, edges: values.map(n => height += n)});
     while (now - points[0].now > 60000) points.shift();
-    const scale = capacity ?? Math.max(256, ...points.map(p => p.edges.at(-1)));
+    const scale = capacity ?? Math.max(64, ...points.map(p => 1.15 * p.edges.at(-1)));
     const y = n => 78 - 76 * n / scale;
     const xs = points.map(p => Math.max(0, 398 - (now - p.now) / 150));
     bands.forEach(({path, value}, i) => {
@@ -167,27 +170,30 @@ const sample = `
       esac
       set -- \${stat##*) }
       while read key value rest; do
-        if [ "$key" = Pss: ]; then
-          echo "$group $p-\${20} $((\${12}+\${13})) $value"
-          break
-        fi
+        case "$key" in
+          Pss:) pss=$value ;;
+          Pss_Shmem:)
+            echo "$group $p-\${20} $((\${12}+\${13})) $pss $value"
+            break ;;
+        esac
       done < "\${p%/stat}/smaps_rollup"
     done
     read name user nice system idle wait irq softirq steal rest < /proc/stat
     while read key value unit; do
       case "$key" in
         MemTotal:) total=$value ;;
-        MemAvailable:) available=$value; break ;;
+        MemAvailable:) available=$value ;;
+        Shmem:) shmem=$value; break ;;
       esac
     done < /proc/meminfo
-    echo guest $((user+nice+system+irq+softirq+steal)) $((idle+wait)) "$total" "$available"
+    echo guest $((user+nice+system+irq+softirq+steal)) $((idle+wait)) "$total" "$available" "$shmem"
     sleep 1
   done
 `;
 
 export async function monitor(vm) {
-  const cpu = graph("cpu", "%");
-  const memory = graph("ram", " MiB");
+  const cpu = graph("cpu", "%", [...apps, system]);
+  const memory = graph("ram", " MiB", [...apps, shared, system]);
   const volumes = graph("volumes", " MiB", [["Postgres PVC", "#5289db"], ["tmpfs", "#a176d4"]]);
   const sampler = await vm.spawn("/bin/sh", ["-c", sample], {pty: false});
   sampler.stderr.cancel();
@@ -204,23 +210,26 @@ export async function monitor(vm) {
         continue;
       }
       if (tag !== "guest") {
-        const [key, ticks, pss] = fields;
-        tasks.set(key, {group: Number(tag), ticks: Number(ticks), pss: Number(pss)});
+        const [key, ticks, pss, mapped] = fields;
+        tasks.set(key, {group: Number(tag), ticks: Number(ticks), pss: Number(pss), mapped: Number(mapped)});
         continue;
       }
-      const [busy, idle, total, available] = fields.map(Number);
+      const [busy, idle, total, available, shmem] = fields.map(Number);
+      let sharedKiB = shmem;
       const ticks = [0, 0, 0], mib = [0, 0, 0];
       for (const [key, task] of tasks) {
         const last = previous?.tasks.get(key);
         ticks[task.group] += task.ticks - (last?.ticks ?? 0);
         mib[task.group] += task.pss / 1024;
+        // PSS already charges each app its share of mapped tmpfs and shared pages.
+        sharedKiB -= task.mapped;
       }
       if (previous) {
         const used = busy - previous.busy;
         const elapsed = used + idle - previous.idle;
         if (elapsed > 0) cpu(ticks.map(n => 100 * n / elapsed), 100 * used / elapsed, 100);
       }
-      memory(mib, (total - available) / 1024, total / 1024);
+      memory([...mib, Math.max(0, sharedKiB) / 1024], (total - available) / 1024);
       previous = {busy, idle, tasks};
       tasks = new Map();
     }

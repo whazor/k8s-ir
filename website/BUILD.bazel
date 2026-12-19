@@ -1,5 +1,6 @@
 load("@tools//:paths.bzl", "BPF_CLANG", "LLVM")
 load("@docs_tools//:tools.bzl", "PYTHON")
+load("@guest_tools//:tools.bzl", "HTTPD")
 load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
 load("//docs:site.bzl", "docs_site")
 
@@ -13,14 +14,14 @@ docs_site(
 sh_binary(
     name = "serve",
     srcs = ["//docs:run.sh"],
-    args = [PYTHON, "-m", "http.server", "--bind", "127.0.0.1", "--directory", "$(location :website)"],
-    data = [":website"],
+    args = [HTTPD, "$(location :website)", "--mimetypes", "$(location mime.types)", "--addr", "127.0.0.1", "--port"],
+    data = [":website", "mime.types"],
 )
 
 genrule(
     name = "guest",
     srcs = ["guest.py", "postgres.py", "workloads.c", "postgres.sh", "market.c", "market.html", "//:guest_ir", "@guest_tools//:manifest.json", "@guest_kubectl//file"],
-    outs = ["server.tgz"],
+    outs = ["guest.squashfs"],
     cmd = PYTHON + " $(location guest.py) $(location //:guest_ir) $(location @guest_tools//:manifest.json) " +
           LLVM + "/bin " + BPF_CLANG + "/bin/clang $(location @guest_kubectl//file) $@",
     tags = ["no-remote"],
