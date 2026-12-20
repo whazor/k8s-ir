@@ -30,3 +30,14 @@ sh_test(
     tags = ["manual", "local"],
     size = "medium",
 )
+
+sh_test(
+    name = "dual_stack",
+    srcs = ["vm.sh"],
+    args = ["$(location @net_vm//:vm.env)", "$(location //:server)", BUSYBOX + "/bin/busybox",
+            PYTHON, IP + "/bin/ip", CRUN + "/bin/crun", "$(location dual_stack.py)"],
+    data = ["//:server", "//build:cluster.py", "dual_stack.py", "@net_vm//:vm.env"],
+    env = {"PATH": TEST_PATH},
+    tags = ["manual", "local"],
+    size = "medium",
+)

@@ -4,7 +4,7 @@
 
 // Reject unsupported constructs. Ignoring a single selector, exception or
 // L7 predicate could widen access even if the rest of the policy is valid.
-static bool fields(json_t *obj, const char *list) {
+bool fields(json_t *obj, const char *list) {
     if (!json_is_object(obj)) return false;
     const char *k;
     json_t *v;
@@ -22,7 +22,7 @@ static bool fields(json_t *obj, const char *list) {
 }
 static bool array(json_t *a) { return !a || json_array_size(a) > 0; }
 static bool text(json_t *v) { return json_is_string(v) && json_string_length(v) > 0; }
-static bool selector(json_t *s) {
+bool selector(json_t *s) {
     if (!fields(s, "matchLabels matchExpressions")) return false;
     json_t *labels = get(s, "matchLabels"), *expr = get(s, "matchExpressions"), *x, *v;
     if ((labels && !json_is_object(labels)) || (expr && !json_is_array(expr))) return false;
@@ -189,7 +189,8 @@ void admit(sqlite3_context *ctx, int n, sqlite3_value **v) {
     const char *user = (const char *)sqlite3_value_text(v[4]);
     // Workload annotations may contain embedded NULs. Only identity labels
     // are interpreted as C strings. Keep the stricter parser for policies.
-    bool policy = !strncmp(kind, "cilium", 6);
+    bool standard = !strcmp(kind, "networkpolicies");
+    bool policy = standard || !strncmp(kind, "cilium", 6);
     size_t flags = JSON_REJECT_DUPLICATES | (policy ? 0 : JSON_ALLOW_NUL);
     json_t *doc = json_loads((const char *)sqlite3_value_text(v[2]), flags, NULL);
     int status = sqlite3_value_int(v[5]);
@@ -199,7 +200,9 @@ void admit(sqlite3_context *ctx, int n, sqlite3_value **v) {
         json_t *spec = get(doc, "spec"), *specs = get(doc, "specs"), *s;
         if (network_mode != 2 || (user && strcmp(user, "system:admin")))
             status = 403;
-        else if (spec ? specs || !valid_spec(spec, ns) : !json_array_size(specs))
+        else if (standard) {
+            if (specs || !valid_network_policy(spec)) status = 422;
+        } else if (spec ? specs || !valid_spec(spec, ns) : !json_array_size(specs))
             status = 422;
         size_t i;
         each(i, s, specs) if (!valid_spec(s, ns)) status = 422;

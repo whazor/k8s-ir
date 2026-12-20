@@ -35,7 +35,8 @@ SELECT reviewing,CASE
  WHEN (SELECT principal FROM identity)='system:admin' THEN 200
  WHEN verb IN ('get','list') AND path IN (SELECT path FROM endpoints) THEN 200
  -- Only the bootstrap administrator can delegate access.
- WHEN api_group IN ('rbac.authorization.k8s.io','admissionregistration.k8s.io','cilium.io') AND verb NOT IN ('get','list','watch') THEN 403
+ WHEN (api_group IN ('rbac.authorization.k8s.io','admissionregistration.k8s.io','cilium.io')
+    OR (api_group='networking.k8s.io' AND target='networkpolicies')) AND verb NOT IN ('get','list','watch') THEN 403
  WHEN EXISTS(SELECT 1 FROM grants
    WHERE EXISTS(SELECT 1 FROM json_each(rule,'$.verbs') WHERE value IN ('*',verb))
    AND EXISTS(SELECT 1 FROM json_each(rule,'$.apiGroups') WHERE value IN ('*',api_group))

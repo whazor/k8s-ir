@@ -261,17 +261,39 @@ UPDATE operation SET payload=json_set(payload,'$.spec.ports',json((
  WHERE resource='services' AND method IN(2,8,256) AND code<300
  AND json_type(payload,'$.spec.ports')='array'
  AND NOT EXISTS(SELECT 1 FROM json_each(payload,'$.spec.ports') WHERE type<>'object');
+-- A policy-only downgrade drops the server-assigned secondary family.
+UPDATE operation SET payload=json_insert(payload,
+ '$.spec.ipFamilies',json_array(prior->>'$.spec.ipFamilies[0]'),
+ '$.spec.clusterIPs',json_array(prior->>'$.spec.clusterIP'))
+ WHERE resource='services' AND method=256 AND code<300
+ AND payload->>'$.spec.ipFamilyPolicy'='SingleStack' AND json_array_length(prior,'$.spec.ipFamilies')=2;
 UPDATE operation SET code=422 WHERE EXISTS(
  SELECT 1 FROM service_candidate c WHERE address IS NULL OR (address<>'None' AND address NOT IN (SELECT ip FROM service_ips))
  OR (previous IS NOT NULL AND previous<>address)
- OR (address<>'None' AND previous IS NULL AND EXISTS(SELECT 1 FROM objects o WHERE o.resource='services' AND o.doc->>'$.spec.clusterIP'=address))
+ OR (address<>'None' AND previous IS NULL AND EXISTS(
+   SELECT 1 FROM objects o JOIN service_ips used ON used.ip=o.doc->>'$.spec.clusterIP'
+   WHERE o.resource='services' AND used.slot=(SELECT slot FROM service_ips WHERE ip=address)))
+ OR coalesce(doc->>'$.spec.ipFamilyPolicy','SingleStack') NOT IN ('SingleStack','PreferDualStack','RequireDualStack')
+ OR (json_type(doc,'$.spec.ipFamilies') IS NOT NULL AND (
+   json_type(doc,'$.spec.ipFamilies')<>'array' OR json_array_length(doc,'$.spec.ipFamilies') NOT BETWEEN 1 AND 2
+   OR EXISTS(SELECT 1 FROM json_each(doc,'$.spec.ipFamilies') WHERE value IS NULL OR value NOT IN ('IPv4','IPv6'))
+   OR doc->>'$.spec.ipFamilies[0]'=doc->>'$.spec.ipFamilies[1]'
+   OR (address<>'None' AND doc->>'$.spec.ipFamilies[0]'<>(SELECT family FROM service_ips WHERE ip=address))
+   OR (json_array_length(doc,'$.spec.ipFamilies')=2 AND coalesce(doc->>'$.spec.ipFamilyPolicy','SingleStack')='SingleStack')))
+ OR (doc->>'$.spec.clusterIPs[0]' IS NOT NULL AND doc->>'$.spec.clusterIPs[0]'<>address)
+ OR (json_type(doc,'$.spec.clusterIPs') IS NOT NULL AND (
+   json_type(doc,'$.spec.clusterIPs')<>'array' OR json_array_length(doc,'$.spec.clusterIPs')>2
+   OR EXISTS(SELECT 1 FROM json_each(doc,'$.spec.clusterIPs') WHERE type<>'text')))
+ OR (doc->>'$.spec.clusterIPs[1]' IS NOT NULL AND NOT EXISTS(
+   SELECT 1 FROM service_ips a JOIN service_ips b USING(slot) WHERE a.ip=address AND b.ip=doc->>'$.spec.clusterIPs[1]'
+    AND a.family<>b.family AND doc->>'$.spec.ipFamilyPolicy' IN ('RequireDualStack','PreferDualStack')))
  OR coalesce(doc->>'$.spec.type','ClusterIP') NOT IN ('ClusterIP','LoadBalancer')
  OR (address='None' AND doc->>'$.spec.type'='LoadBalancer')
  OR (address<>'None' AND coalesce(json_array_length(doc,'$.spec.ports'),0)=0)
  OR (json_type(doc,'$.spec.ports') IS NOT NULL AND json_type(doc,'$.spec.ports')<>'array')
  OR json_array_length(doc,'$.spec.ports')>8
  OR EXISTS(SELECT 1 FROM json_each(doc,'$.spec.ports') WHERE type<>'object'
-  OR coalesce(value->>'$.protocol','TCP')<>'TCP'
+  OR coalesce(value->>'$.protocol','TCP') NOT IN ('TCP','UDP')
   OR json_type(value,'$.port') IS NOT 'integer' OR value->>'$.port' NOT BETWEEN 1 AND 65535
   OR (json_array_length(doc,'$.spec.ports')>1 AND coalesce(value->>'$.name','')='')
   OR (json_type(value,'$.targetPort') IS NOT NULL AND NOT (
@@ -279,7 +301,7 @@ UPDATE operation SET code=422 WHERE EXISTS(
     OR (json_type(value,'$.targetPort')='text' AND length(value->>'$.targetPort') BETWEEN 1 AND 15
        AND value->>'$.targetPort' NOT GLOB '*[^a-z0-9-]*'))))
  OR EXISTS(SELECT 1 FROM json_each(doc,'$.spec.ports') WHERE type='object' GROUP BY value->>'$.name' HAVING count(*)>1)
- OR EXISTS(SELECT 1 FROM json_each(doc,'$.spec.ports') WHERE type='object' GROUP BY value->>'$.port' HAVING count(*)>1));
+ OR EXISTS(SELECT 1 FROM json_each(doc,'$.spec.ports') WHERE type='object' GROUP BY value->>'$.port',coalesce(value->>'$.protocol','TCP') HAVING count(*)>1));
 UPDATE operation SET payload=json_set(payload,'$.spec.clusterIP',(SELECT address FROM service_candidate))
  WHERE resource='services' AND code<300 AND method IN (2,8,256) AND EXISTS(SELECT 1 FROM service_candidate);
 
@@ -335,7 +357,7 @@ UPDATE operation SET code=policy_admit(resource,ns,
     CASE WHEN method=256 THEN json_patch(prior,payload) ELSE payload END,
     prior,(SELECT principal FROM access_result),code)
  WHERE method IN (2,8,256) AND code<300 AND (SELECT sub FROM route) IS NULL
- AND resource IN ('ciliumnetworkpolicies','ciliumclusterwidenetworkpolicies',
+ AND resource IN ('networkpolicies','ciliumnetworkpolicies','ciliumclusterwidenetworkpolicies',
   'pods','replicationcontrollers','replicasets','deployments','statefulsets','daemonsets','jobs','podtemplates','namespaces');
 UPDATE operation SET code=422 WHERE resource='customresourcedefinitions'
  AND method IN (2,8,256) AND code<300 AND
@@ -423,6 +445,10 @@ UPDATE candidate_objects SET doc=json_set(candidate_objects.doc,
 UPDATE candidate_objects SET doc=json_set(doc,'$.spec',json((SELECT prior FROM operation)->'$.spec'))
  WHERE (SELECT sub FROM route)='status' AND NOT instr(resource,'.') AND resource NOT IN status_only AND (resource,ns,name) IN
  (SELECT resource,ns,name FROM operation WHERE code=200 AND method IN (8,256));
+-- An omitted policyTypes isolates ingress, plus egress when rules are present.
+UPDATE candidate_objects SET doc=json_set(doc,'$.spec.policyTypes',
+ json(iif(json_array_length(doc,'$.spec.egress')>0,'["Ingress","Egress"]','["Ingress"]')))
+ WHERE resource='networkpolicies' AND coalesce(json_array_length(doc,'$.spec.policyTypes'),0)=0;
 UPDATE candidate_objects SET doc=CASE WHEN doc->>'$.spec.type'='ExternalName'
  THEN json_remove(doc,'$.spec.clusterIP','$.spec.clusterIPs','$.spec.ipFamilies','$.spec.ipFamilyPolicy')
  ELSE json_insert(json_remove(doc,'$.spec.externalName'),'$.spec.type','ClusterIP',
@@ -430,8 +456,17 @@ UPDATE candidate_objects SET doc=CASE WHEN doc->>'$.spec.type'='ExternalName'
  WHERE resource='services' AND (SELECT sub FROM route) IS NULL;
 UPDATE candidate_objects SET doc=json_set(doc,
  '$.spec.clusterIPs',json_array(doc->>'$.spec.clusterIP'),
- '$.spec.ipFamilies',json_array('IPv4'),'$.spec.ipFamilyPolicy','SingleStack')
+ '$.spec.ipFamilies',json_array(coalesce(doc->>'$.spec.ipFamilies[0]',
+    (SELECT family FROM service_ips WHERE ip=doc->>'$.spec.clusterIP'),'IPv4')),
+ '$.spec.ipFamilyPolicy',coalesce(doc->>'$.spec.ipFamilyPolicy','SingleStack'))
  WHERE resource='services' AND (SELECT sub FROM route) IS NULL AND doc->>'$.spec.clusterIP' IS NOT NULL;
+UPDATE candidate_objects SET doc=json_set(doc,
+ '$.spec.ipFamilies[#]',iif(doc->>'$.spec.ipFamilies[0]'='IPv4','IPv6','IPv4'),
+ '$.spec.clusterIPs',json(iif(doc->>'$.spec.clusterIP'='None','["None"]',
+    json_array(doc->>'$.spec.clusterIP',(SELECT b.ip FROM service_ips a JOIN service_ips b USING(slot)
+      WHERE a.ip=doc->>'$.spec.clusterIP' AND a.family<>b.family)))))
+ WHERE resource='services' AND (SELECT sub FROM route) IS NULL
+ AND doc->>'$.spec.ipFamilyPolicy' IN ('PreferDualStack','RequireDualStack');
 -- A load balancer controller may publish ingress via the status subresource.
 -- Keep it pending until then and preserve status on normal Service updates.
 UPDATE candidate_objects SET doc=json_set(doc,'$.status',

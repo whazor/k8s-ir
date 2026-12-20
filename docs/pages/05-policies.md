@@ -1,10 +1,41 @@
 Guides | network
 
-# Cilium policies
+# Network policies
 
-In [eBPF mode](networking.html), give a consumer access to a provider through a Pod label. The server implements a subset of `cilium.io/v2` for single-node tests. Keep the guest disposable and use test credentials.
+Use [eBPF mode](networking.html) for Kubernetes NetworkPolicy and Cilium policies. The other modes reject policy writes. Keep the guest disposable and use test credentials.
 
-## Let the provider define access
+## Restrict incoming traffic with NetworkPolicy
+
+This example isolates Pods labelled `app: echo` in the policy namespace. It allows UDP traffic to port 8080 from Pods labelled `app: client` in the `clients` namespace. Both selectors must match because they belong to the same peer.
+
+```yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: echo
+spec:
+  podSelector:
+    matchLabels: {app: echo}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: clients}
+          podSelector:
+            matchLabels: {app: client}
+      ports:
+        - {protocol: UDP, port: 8080}
+```
+
+Ingress and egress rules support label expressions, IPv4 and IPv6 `ipBlock` with `except`, named destination ports and numeric TCP or UDP ports. A range from `port` through `endPort` can span up to 256 ports. Service traffic is evaluated against the selected backend IP and target port. For the [dual-stack Service example](networking.html#service-discovery), that means port 8080.
+
+An empty rule list isolates the direction selected by `policyTypes`. A rule of `{}` allows every peer and port in that direction. Grants from matching policies combine, and explicit Cilium denies take priority.
+
+## Cilium policies
+
+The server implements a subset of `cilium.io/v2` for single-node tests.
+
+### Let the provider define access
 
 This policy in the provider's namespace allows Pods with `tools.home.arpa/mcp: allow` to call two HTTP paths. The namespace expression permits consumers across namespaces. Without it, a namespaced policy limits endpoint peers to its own namespace by default.
 
@@ -41,7 +72,7 @@ Policies in the same direction add permissions. A broader TCP grant can override
 
 ## Control who can claim labels
 
-Enable [TLS and bearer authentication](configuration.html#tls-and-access). Only `system:admin` can write Cilium policies in authenticated mode. Without authentication the local caller is trusted.
+Enable [TLS and bearer authentication](configuration.html#tls-and-access). Only `system:admin` can write policies in authenticated mode. Without authentication the local caller is trusted.
 
 The default authenticated checks protect permission labels under `*.home.arpa` and reserved identity labels. Set `K8S_IR_LABEL_GRANTS` to require exact approval of every label on a submitted workload or template for non-admin callers. Include ordinary application labels in the grant.
 
@@ -93,6 +124,6 @@ The tests cover selected policy semantics. They do not run the full Cilium CLI, 
 
 ## Limits
 
-Policy changes apply to new connections. Established TCP streams can continue. Enforcement covers managed Pod sockets in the dedicated cgroup. Host processes, privileged workloads and raw packet injection are outside this model. Only eBPF mode accepts these policy objects. IPv6 connections are blocked while enforcement is active. Unsupported rule shapes are rejected.
+Policy changes apply to new connections and unconnected UDP sends. Established sockets can continue. Enforcement covers managed Pod sockets in the dedicated cgroup. Host processes, privileged workloads and raw packet injection are outside this model. Only eBPF mode accepts these policy objects. IPv6 supports TCP and UDP policy checks. Traffic requiring HTTP or TLS inspection is blocked on IPv6. Unsupported rule shapes are rejected.
 
 The HTTP proxy buffers up to 8 MiB per request and 16 MiB per response. The server tracks up to 1,024 DNS leases and allocates up to 256 distinct proxy listeners over its lifetime. Each new destination, port or TLS credential version can require a new listener. Once the limit is reached, new routes that need another listener are denied. Use fresh clusters for independent test runs.

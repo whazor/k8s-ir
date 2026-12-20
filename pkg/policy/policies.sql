@@ -1,1 +1,1 @@
-SELECT ns,doc FROM objects WHERE resource IN ('ciliumnetworkpolicies','ciliumclusterwidenetworkpolicies');
+SELECT ns,doc,resource FROM objects WHERE resource IN ('networkpolicies','ciliumnetworkpolicies','ciliumclusterwidenetworkpolicies');

@@ -39,8 +39,8 @@ CREATE TEMP VIEW explicit_env AS
     WHEN 'metadata.uid' THEN w.doc->>'$.metadata.uid' WHEN 'metadata.name' THEN w.doc->>'$.metadata.name'
     WHEN 'metadata.namespace' THEN w.ns WHEN 'spec.nodeName' THEN 'local'
     WHEN 'spec.serviceAccountName' THEN coalesce(w.doc->>'$.spec.serviceAccountName','default')
-    WHEN 'status.podIP' THEN '10.42.0.'||w.slot WHEN 'status.podIPs' THEN '10.42.0.'||w.slot
-    WHEN 'status.hostIP' THEN '10.42.0.1' WHEN 'status.hostIPs' THEN '10.42.0.1'
+    WHEN 'status.podIP' THEN '10.42.0.'||w.slot WHEN 'status.podIPs' THEN printf('10.42.0.%d,fd42::%x',w.slot,w.slot)
+    WHEN 'status.hostIP' THEN '10.42.0.1' WHEN 'status.hostIPs' THEN '10.42.0.1,fd42::1'
     ELSE coalesce((SELECT i.value FROM json_each(w.doc,'$.metadata.annotations') i
          WHERE 'metadata.annotations['''||i.key||''']'=e.value->>'$.valueFrom.fieldRef.fieldPath'),
        (SELECT i.value FROM json_each(w.doc,'$.metadata.labels') i
@@ -62,7 +62,7 @@ CREATE TEMP VIEW service_env AS
     (s.ns=w.ns AND w.doc->>'$.spec.enableServiceLinks' IS NOT 0)
     OR (s.ns='default' AND s.name='kubernetes' AND s.doc->>'$.spec.clusterIP'='10.43.0.1'))
  ), links AS (
-  SELECT *,proto||'://'||ip||':'||port AS url,'_PORT_'||port||'_'||upper(proto) AS stem FROM ports
+  SELECT *,proto||'://'||iif(instr(ip,':'),'['||ip||']',ip)||':'||port AS url,'_PORT_'||port||'_'||upper(proto) AS stem FROM ports
  )
  SELECT uid,-2 AS source,prefix||key AS name,value AS val
  FROM links,json_each(json_object(

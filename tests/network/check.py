@@ -108,7 +108,7 @@ with running_server(server, env) as (_, url):
                     {"ports": ["invalid"]}, {"ports": [{"port": 80}, {"port": 81}]},
                     {"ports": [{"port": 80, "name": "a"}, {"port": 80, "name": "b"}]},
                     {"ports": [{"port": 80, "name": "a"}, {"port": 81, "name": "a"}]},
-                    {"ports":[{"port":8000, "protocol":"UDP"}]}, {"ports":[{"port":65536}]}]:
+                    {"ports":[{"port":8000, "protocol":"SCTP"}]}, {"ports":[{"port":65536}]}]:
         api(services, {"metadata":{"name":"bad"}, "spec":{**spec, **invalid}}, expected=(422,))
     api(services + "/web", {"spec":{"clusterIP":"10.43.0.4"}}, "PATCH", (422,))
     assert pod("blue")["status"]["podIP"] == "10.42.0.2"

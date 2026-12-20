@@ -21,6 +21,7 @@ struct endpoint {
     json_t *services;
 };
 struct rule {
+    bool kubernetes;
     json_t *spec;
     const char *ns;
 };
@@ -28,6 +29,7 @@ struct flow {
     unsigned src, ip, port, proto;
     const char *method, *path, *dns;
     struct evkeyvalq *headers;
+    bool ipv6;
 };
 struct tls {
     const char *ns, *cert, *ca;
@@ -40,6 +42,10 @@ extern sqlite3_stmt *sql_policies, *sql_identities, *sql_credentials;
 extern int network_mode;
 bool grants_init(void);
 bool may_resolve(unsigned, const char *);
+bool fields(json_t *, const char *);
+bool selector(json_t *);
+bool valid_network_policy(json_t *);
+bool network_grant(struct rule, struct flow, bool, bool *);
 bool valid_spec(json_t *, const char *);
 int verdict(struct flow, struct tls *);
 bool match_domain(json_t *, const char *);

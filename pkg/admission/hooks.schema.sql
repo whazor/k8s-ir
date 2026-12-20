@@ -72,7 +72,7 @@ CREATE TEMP TRIGGER invoke AFTER INSERT ON hook_calls WHEN (SELECT error FROM re
  SELECT admission_post('10.42.0.'||s.slot,s.target,d.host,d.target_path,decode64(new.hook->>'$.clientConfig.caBundle'),
     (SELECT body FROM admission_body),d.timeout)
  FROM service_members s JOIN destinations d USING(service,ns,port)
- WHERE d.hook=new.hook AND s.ready
+ WHERE d.hook=new.hook AND s.ready AND s.protocol='TCP'
    AND EXISTS(SELECT 1 FROM json_each(new.hook,'$.admissionReviewVersions') WHERE value='v1')
  ORDER BY random() LIMIT 1;
  UPDATE review SET error=500,message='failed calling webhook "'||(new.hook->>'$.name')||'": POST https://'||

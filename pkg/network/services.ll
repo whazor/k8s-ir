@@ -14,13 +14,14 @@
 @sync_slices = external constant i8
 @slices = internal global ptr null
 @loop = internal global ptr null
-@current = internal global [2048 x %route] zeroinitializer
-@next = internal global [2048 x %route] zeroinitializer
-@listeners = internal global [2048 x ptr] zeroinitializer
+@current = internal global [4096 x %route] zeroinitializer
+@next = internal global [4096 x %route] zeroinitializer
+@listeners = internal global [4096 x ptr] zeroinitializer
 ; Use one 256-entry bank per Service port. Only touch banks in use.
 @high = internal global i32 0
 @query = internal global ptr null
-declare ptr @proxy_listen(ptr, ptr)
+declare ptr @transport_listen(ptr, ptr)
+declare void @transport_close(ptr, ptr)
 declare i1 @start_dns(ptr, ptr)
 declare i1 @policy_sync(ptr)
 declare void @llvm.memset.p0.i64(ptr, i8, i64, i1 immarg)
@@ -63,7 +64,7 @@ define internal void @endpoint(ptr %q) {
   %ordinal = call i32 @c_sqlite3_column_int(ptr %q, i32 4)
   %bank = shl i32 %ordinal, 8
   %index = or i32 %bank, %id
-  %valid = icmp ult i32 %index, 2048
+  %valid = icmp ult i32 %index, 4096
   br i1 %valid, label %locate, label %done
 locate:
   %bound = add i32 %index, 1
@@ -88,7 +89,9 @@ append:
   %addr = getelementptr %route, ptr %r, i32 0, i32 3, i32 %n
   %more = add i32 %n, 1
   store i32 %v, ptr %r
-  store i32 %p, ptr %frontend
+  %flags = call i32 @c_sqlite3_column_int(ptr %q, i32 5)
+  %keyport = or i32 %p, %flags
+  store i32 %keyport, ptr %frontend
   store i32 %more, ptr %pool
   store i32 %t, ptr %backend
   store i32 %dest, ptr %addr
@@ -127,7 +130,7 @@ unmap:
   br i1 %ok, label %clear, label %fail
 close:
   %l = load ptr, ptr %listener
-  call void @c_evconnlistener_free(ptr %l)
+  call void @transport_close(ptr %l, ptr %old)
   store ptr null, ptr %listener
   br label %clear
 clear:
@@ -148,7 +151,7 @@ proxy:
   br i1 %rekey, label %bind, label %done
 bind:
   %base = load ptr, ptr @loop
-  %sock = call ptr @proxy_listen(ptr %base, ptr %old)
+  %sock = call ptr @transport_listen(ptr %base, ptr %old)
   store ptr %sock, ptr %listener
   %bound = icmp ne ptr %sock, null
   br i1 %bound, label %done, label %retry

@@ -160,6 +160,7 @@ CREATE TEMP VIEW pod_files AS
  )
  SELECT uid,-1 AS idx,'hosts' AS path,
    '127.0.0.1 localhost'||char(10)||'::1 localhost ip6-localhost ip6-loopback'||char(10)||
+   printf('fd42::%x ',slot)||iif(domain IS NULL,'',host||'.'||domain||'.'||ns||'.svc.cluster.local ')||host||char(10)||
    '10.42.0.'||slot||' '||iif(domain IS NULL,'',host||'.'||domain||'.'||ns||'.svc.cluster.local ')||host||char(10)||
    coalesce((SELECT group_concat((a.value->>'$.ip')||' '||
      (SELECT group_concat(value,' ') FROM json_each(a.value,'$.hostnames'))||char(10),'')

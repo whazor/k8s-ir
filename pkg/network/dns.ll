@@ -330,8 +330,17 @@ done:
 ; names here are API data, never pointers into an incoming DNS packet.
 ; The caller supplies 261 bytes for the SRV prefix and a 255-byte name.
 define internal i32 @rdata(ptr %st, i32 %type, ptr %out) {
-  %is_a = icmp eq i32 %type, 1
-  br i1 %is_a, label %address, label %domain
+  switch i32 %type, label %domain [i32 1, label %address i32 28, label %aaaa]
+aaaa:
+  %encoded = call i32 @c_sqlite3_column_int(ptr %st, i32 0)
+  %svc = icmp uge i32 %encoded, 170590208
+  %prefix6 = select i1 %svc, i16 17405, i16 17149
+  store i128 0, ptr %out, align 1
+  store i16 %prefix6, ptr %out, align 1
+  %tail6 = getelementptr i8, ptr %out, i32 15
+  %slot6 = trunc i32 %encoded to i8
+  store i8 %slot6, ptr %tail6
+  ret i32 16
 address:
   %host = call i32 @c_sqlite3_column_int(ptr %st, i32 0)
   %net = call i32 @c_htonl(i32 %host)

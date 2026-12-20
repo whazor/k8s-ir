@@ -57,7 +57,7 @@ jobs:
   integration:
     runs-on: ubuntu-24.04
     steps:
-      - uses: whazor/k8s-ir@v0.1.2
+      - uses: whazor/k8s-ir@v0.2.0
         with:
           image: registry.k8s.io/e2e-test-images/busybox:1.37.0-1
       - run: |
@@ -77,7 +77,7 @@ after the job. Self-hosted runners must already permit user namespaces.
 Use only trusted workloads. The loopback API allows anonymous requests.
 
 For other CI systems, install the [amd64 package](packaging/) with
-`sudo apt-get install ./k8s-ir_0.1.2_amd64.deb` and run the following
+`sudo apt-get install ./k8s-ir_0.2.0_amd64.deb` and run the following
 as one user.
 
 ```bash
@@ -177,11 +177,11 @@ capture is limited to 4 MiB per container and disappears on Pod deletion.
 
 Choose one mode per server with `K8S_IR_NETWORK`.
 
-| Mode | Pod network | TCP Service routing |
+| Mode | Pod network | TCP and UDP Service routing |
 | --- | --- | --- |
 | `isolated` (default) | Private namespace per Pod, no inter-Pod links | Disabled |
 | `rootless` | Private user namespace, bridge and one veth per Pod | In-process round-robin proxy |
-| `ebpf` | Private bridge and one veth per Pod | Kernel cgroup IPv4 connect hook, random backend per connection |
+| `ebpf` | Private bridge and one veth per Pod | Kernel cgroup socket hooks |
 
 For a fresh development cluster use `K8S_IR_NETWORK=rootless ./dev/start`.
 For an independent process with the sample image, run
@@ -200,9 +200,11 @@ network namespace contains the bridge, DNS responder and Service addresses.
 The launcher runs the Nix-provided `ip` in batch mode to configure links.
 No host interface, route or firewall changes are needed.
 
-Pods receive addresses in `10.42.0.2–254`. A Service can select Pods by
-labels in its own namespace and expose up to eight IPv4 TCP ports with numeric
-or named targets. ClusterIPs are allocated from `10.43.0.2–254`. The resolver at
+Connected Pods receive both IPv4 (`10.42.0.0/24`) and IPv6 (`fd42::/64`) addresses.
+Services default to IPv4. Set `spec.ipFamilyPolicy: RequireDualStack` for both
+families or `spec.ipFamilies: [IPv6]` for IPv6 only. ClusterIPs come from
+`10.43.0.0/24` and `fd43::/64`. A Service selects Pods in its own namespace
+and exposes up to eight TCP or UDP ports with numeric or named targets. The resolver at
 `10.42.0.1` answers UDP and TCP queries for Service names such as `web`,
 `web.default` and `web.default.svc.cluster.local`. Bare names use the
 source Pod's namespace. The proxy and BPF map each support up to 64
@@ -220,11 +222,12 @@ children into that cgroup. The server owns the link and map and releases
 them on exit. A failed setup aborts startup. Use a dedicated VM for this
 privileged mode. The development API allows anonymous callers by default.
 
-In eBPF mode, [Cilium policies](docs/pages/05-policies.md) can restrict Pod
-traffic by labels, ports, DNS names and HTTP paths. External TCP requires
+In eBPF mode, [Kubernetes NetworkPolicy and Cilium policies](docs/pages/05-policies.md)
+can restrict Pod traffic by labels and ports. Cilium also supports DNS rules
+and IPv4 HTTP inspection. External TCP requires
 explicit operator configuration. Run `bazel test --jobs=2 //tests/cilium:all_policies`
-for the upstream and Biohazard fixtures. Host ingress, Kubernetes NetworkPolicy,
-IPv6 and UDP Services remain unsupported. Use trusted test workloads.
+for the upstream and Biohazard fixtures. Host ingress, external IPv6 and
+SCTP remain unsupported. Use trusted test workloads.
 
 ## Test GitOps changes
 
@@ -333,6 +336,7 @@ are outside the timed process measurements.
 | `//tests:controller_api` | Dry-run apply, custom status, field removal and metadata-only Secret watches |
 | `//:flux` | [Offline cluster-template fixture](tests/cluster-template/) with Flux builds, Secret substitution and HTTP through a Service |
 | `//tests/abi` | Generated C bindings, aggregate and callback ABI, invalid IR rejection and inlining |
+| `//tests/network:dual_stack` | IPv4 and IPv6 TCP and UDP Services, DNS, EndpointSlices and NetworkPolicy in a VM |
 | `//tests/network:rootless` | Direct Pod TCP, Service routing, DNS, selector changes and deletion |
 | `//tests/network:ebpf` | Same traffic through a real kernel BPF program in an isolated VM, manual |
 | `//:persistence` | Single-writer exclusion, identity, revision and deletion across restarts |

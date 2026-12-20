@@ -42,8 +42,8 @@ CREATE TEMP TRIGGER try_schedule INSTEAD OF INSERT ON queued_pods BEGIN
         FROM tasks t WHERE t.uid=sandbox.uid))
      WHEN EXISTS(SELECT 1 FROM tasks t WHERE t.uid=sandbox.uid AND pid<=0) THEN '{"phase":"Pending","reason":"ImageUnavailable"}'
      WHEN slot IS NOT NULL THEN json_object('phase','Pending','reason','ContainerCreating',
-       'hostIP','10.42.0.1','hostIPs',json_array(json_object('ip','10.42.0.1')),
-       'podIP','10.42.0.'||slot,'podIPs',json_array(json_object('ip','10.42.0.'||slot)))
+       'hostIP','10.42.0.1','hostIPs',json_array(json_object('ip','10.42.0.1'),json_object('ip','fd42::1')),
+       'podIP','10.42.0.'||slot,'podIPs',json_array(json_object('ip','10.42.0.'||slot),json_object('ip',printf('fd42::%x',slot))))
      ELSE '{"phase":"Pending","reason":"ContainerCreating"}' END),
      '$.status.startTime',strftime('%FT%H:%M:%fZ','now'))
  FROM sandbox WHERE resource='pods' AND name=new.name AND ns=new.ns;

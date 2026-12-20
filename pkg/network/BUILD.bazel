@@ -1,5 +1,5 @@
 load("//build:ir.bzl", "ir_package")
-load("@tools//:paths.bzl", "BPF", "BPF_CLANG", "LLVM", "UAPI")
+load("@tools//:paths.bzl", "BPF", "BPF_CLANG", "LLVM", "UAPI", "CLANG", "EVENT_DEV")
 
 package(default_visibility = ["//:__pkg__"])
 
@@ -15,5 +15,13 @@ genrule(
         {llvm}/bin/opt -passes='default<O2>,verify' $@.linked -o $@.opt
         {llvm}/bin/llc -march=bpfel -mcpu=v3 -filetype=obj $@.opt -o $@
     """.format(cc = BPF_CLANG, uapi = UAPI, bpf = BPF, llvm = LLVM),
+    tags = ["no-remote"],
+)
+
+genrule(
+    name = "transport",
+    srcs = ["transport.c"],
+    outs = ["transport.bc"],
+    cmd = CLANG + "/bin/clang -O1 -Wall -Werror -emit-llvm -c $< -o $@ -I" + EVENT_DEV + "/include",
     tags = ["no-remote"],
 )

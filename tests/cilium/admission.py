@@ -35,6 +35,12 @@ api(cnp, "POST", policy, 403, agent)
 # A server without kernel enforcement must refuse even an admin policy.
 api(cnp, "POST", policy, 403, admin)
 assert api(cnp, token=admin)["items"] == []
+netpol = "/apis/networking.k8s.io/v1/namespaces/default/networkpolicies"
+standard = {"metadata": {"name": "isolate"}, "spec": {"podSelector": {}}}
+api(netpol, "POST", standard, 403, agent)
+api(netpol, "POST", standard, 403, admin)
+api(netpol + "/isolate", "DELETE", None, 403, agent)
+assert api(netpol, token=admin)["items"] == []
 pods = "/api/v1/namespaces/default/pods"
 pod = {
     "metadata": {"name": "agent", "labels": {"authentik.home.arpa/oidc": "allow"}},

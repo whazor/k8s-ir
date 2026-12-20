@@ -24,8 +24,8 @@ declare i1 @policy_identity(i32)
 @join = private constant [2 x i8] c"0\00"
 ; Keep neighbor entries valid when a Pod IP is reused and when a bridge
 ; peer is removed. The final byte is the allocated Pod address slot.
-@bridge = private constant [149 x i8] c"link set lo up\0Alink add ir0 address 02:00:0a:2a:00:01 type bridge\0Aaddr add 10.42.0.1/24 dev ir0\0Alink set ir0 up\0Aroute add local 10.43.0.0/16 dev lo\0A\00"
-@pod = private constant [186 x i8] c"link set lo up\0Alink add eth0 address 02:00:0a:2a:00:%3$02x type veth peer name ir%1$d netns %2$d\0Aaddr add 10.42.0.%3$d/24 dev eth0\0Alink set eth0 up\0Aroute add 10.43.0.0/16 via 10.42.0.1\0A\00"
+@bridge = private constant [216 x i8] c"link set lo up\0Alink add ir0 address 02:00:0a:2a:00:01 type bridge\0Aaddr add 10.42.0.1/24 dev ir0\0Alink set ir0 up\0Aroute add local 10.43.0.0/16 dev lo\0Aaddr add fd42::1/64 dev ir0 nodad\0Aroute add local fd43::/64 dev lo\0A\00"
+@pod = private constant [265 x i8] c"link set lo up\0Alink add eth0 address 02:00:0a:2a:00:%3$02x type veth peer name ir%1$d netns %2$d\0Aaddr add 10.42.0.%3$d/24 dev eth0\0Alink set eth0 up\0Aroute add 10.43.0.0/16 via 10.42.0.1\0Aaddr add fd42::%3$x/64 dev eth0 nodad\0Aroute add fd43::/64 via fd42::1 dev eth0\0A\00"
 @peer = private constant [29 x i8] c"link set ir%d master ir0 up\0A\00"
 @errmsg = private constant [44 x i8] c"network setup failed for K8S_IR_NETWORK=%s\0A\00"
 
@@ -47,7 +47,7 @@ declare i1 @catalog_writable()
 define internal i1 @batch_ip(ptr %fmt, i32 %a, i32 %b, i32 %c) {
   %pipe = alloca [2 x i32]
   %status = alloca i32
-  %buf = alloca [256 x i8]
+  %buf = alloca [512 x i8]
   %flags = call i32 @c_O_CLOEXEC()
   %rc = call i32 @c_pipe2(ptr %pipe, i32 %flags)
   %ok = icmp eq i32 %rc, 0
@@ -66,7 +66,7 @@ exec:
   unreachable
 send:
   call i32 @c_close(i32 %rd)
-  %len = call i32 @c_snprintf(ptr %buf, i64 256, ptr %fmt, i32 %a, i32 %b, i32 %c)
+  %len = call i32 @c_snprintf(ptr %buf, i64 512, ptr %fmt, i32 %a, i32 %b, i32 %c)
   %n = zext i32 %len to i64
   %written = call i64 @c_write(i32 %wr, ptr %buf, i64 %n)
   call i32 @c_close(i32 %wr)

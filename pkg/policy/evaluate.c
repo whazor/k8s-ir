@@ -47,6 +47,7 @@ bool may_resolve(unsigned src, const char *name) {
     if (!target.ns) return false;
     for (size_t i = 0; i < count; i++) {
         struct rule r = rules[i];
+        if (r.kubernetes) continue;
         if ((*r.ns && strcmp(r.ns, target.ns)) || !selects(get(r.spec, "endpointSelector"), target, ""))
             continue;
         size_t j;
@@ -195,6 +196,10 @@ static int direction(struct flow f, bool in, struct tls *tls) {
     bool isolated = false, direct = false, inspect = false, accepted = false;
     for (size_t n = 0; n < count; n++) {
         struct rule rule = rules[n];
+        if (rule.kubernetes) {
+            direct |= network_grant(rule, f, in, &isolated);
+            continue;
+        }
         json_t *s = rule.spec, *r, *p;
         if ((*rule.ns && strcmp(rule.ns, target.ns)) || !selects(get(s, "endpointSelector"), target, ""))
             continue;

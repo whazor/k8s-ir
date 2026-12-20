@@ -7,11 +7,11 @@ CREATE TEMP VIEW service_members AS
   WHERE resource='pods' AND (pid>0 OR cid IN (SELECT cid FROM restart_queue))
    AND exit_code IS NULL AND slot IS NOT NULL
  )
- SELECT s.ns,s.name AS service,v.slot AS vip,sp.key AS ordinal,
+ SELECT s.ns,s.name AS service,v.slot AS vip,sp.key AS ordinal,coalesce(sp.value->>'$.protocol','TCP') AS protocol,
   sp.value->>'$.port' AS port,coalesce(sp.value->>'$.name','') AS port_name,
   CASE WHEN json_type(sp.value,'$.targetPort')='text' THEN
    (SELECT port.value->>'$.containerPort' FROM json_each(p.doc,'$.spec.containers') c,json_each(c.value,'$.ports') port
-    WHERE port.value->>'$.name'=sp.value->>'$.targetPort' AND coalesce(port.value->>'$.protocol','TCP')='TCP' LIMIT 1)
+    WHERE port.value->>'$.name'=sp.value->>'$.targetPort' AND coalesce(port.value->>'$.protocol','TCP')=coalesce(sp.value->>'$.protocol','TCP') LIMIT 1)
    ELSE coalesce(nullif(sp.value->>'$.targetPort',0),sp.value->>'$.port') END AS target,
   p.slot,p.name,p.doc->>'$.metadata.uid' AS uid,
   CASE WHEN p.doc->>'$.spec.subdomain'=s.name THEN nullif(p.doc->>'$.spec.hostname','') END AS hostname,
@@ -30,23 +30,24 @@ CREATE TEMP VIEW service_members AS
 CREATE TEMP VIEW service_slices AS
  WITH backends AS (
   SELECT ns,service,slot,name,uid,hostname,ready,publish_unready,
-   json_group_array(json_object('name',port_name,'protocol','TCP','port',target)
+   json_group_array(json_object('name',port_name,'protocol',protocol,'port',target)
      ORDER BY ordinal) FILTER(WHERE target IS NOT NULL) AS ports
   FROM service_members WHERE target IS NOT NULL OR port IS NULL GROUP BY ns,service,slot
  ), members AS (
-  SELECT ns,service,ports,row_number() OVER(PARTITION BY ns,service ORDER BY ports) AS idx,
+  SELECT ns,service,ports,family,row_number() OVER(PARTITION BY ns,service,family ORDER BY ports) AS idx,
    json_group_array(json_patch(json_object(
-   'addresses',json_array('10.42.0.'||slot),'nodeName','local',
+   'addresses',json_array(iif(family='IPv6',printf('fd42::%x',slot),'10.42.0.'||slot)),'nodeName','local',
    'conditions',json_object('ready',json(iif(ready OR publish_unready,'true','false')),'serving',json(iif(ready,'true','false')),
                             'terminating',json('false')),
    'targetRef',json_object('kind','Pod','namespace',ns,'name',name,'uid',uid)),json_object('hostname',hostname)) ORDER BY slot) AS endpoints
-  FROM backends GROUP BY ns,service,ports
+  FROM backends CROSS JOIN (SELECT 'IPv4' AS family UNION ALL SELECT 'IPv6') GROUP BY ns,service,ports,family
  )
- SELECT s.ns,s.name AS service,s.name||'-'||substr(s.doc->>'$.metadata.uid',1,8)||
-   iif(m.idx>1,'-'||m.idx,'') AS name,
+ SELECT s.ns,s.name AS service,f.value AS family,f.key AS family_index,s.name||'-'||substr(s.doc->>'$.metadata.uid',1,8)||
+   iif(f.key=1,'-alt','')||iif(m.idx>1,'-'||m.idx,'') AS name,
   s.doc->>'$.metadata.uid' AS owner,coalesce(m.endpoints,'[]') AS endpoints,
   coalesce(m.ports,'[]') AS ports
- FROM objects s LEFT JOIN members m ON m.ns=s.ns AND m.service=s.name
+ FROM objects s JOIN json_each(coalesce(s.doc->'$.spec.ipFamilies','["IPv4"]')) f
+ LEFT JOIN members m ON m.ns=s.ns AND m.service=s.name AND m.family=f.value
  WHERE s.resource='services' AND EXISTS(SELECT 1 FROM json_each(s.doc,'$.spec.selector'))
  AND (s.doc->>'$.spec.clusterIP'='None' OR s.doc->>'$.spec.clusterIP' IN (SELECT ip FROM service_ips));
 
@@ -56,7 +57,7 @@ CREATE TEMP VIEW service_subsets AS
     json_object('ip',item.value->>'$.addresses[0]','nodeName','local',
                 'targetRef',json(item.value->'$.targetRef')) AS addr,
     item.value->>'$.conditions.ready' AS ready
-  FROM service_slices s,json_each(s.endpoints) item
+  FROM service_slices s,json_each(s.endpoints) item WHERE s.family_index=0
  ), grouped AS (
   SELECT ns,service,json_object('ports',json(ports),
    'addresses',json_group_array(json(addr) ORDER BY addr) FILTER(WHERE ready),
@@ -73,7 +74,7 @@ CREATE TEMP TRIGGER publish_slices INSTEAD OF INSERT ON service_refresh BEGIN
   AND doc->>'$.metadata.labels."endpointslice.kubernetes.io/managed-by"'='endpointslice-controller.k8s.io'
   AND NOT EXISTS(SELECT 1 FROM service_slices s WHERE s.ns=objects.ns AND s.name=objects.name);
  INSERT INTO objects SELECT 'endpointslices',s.ns,s.name,json_object(
-   'kind','EndpointSlice','apiVersion','discovery.k8s.io/v1','addressType','IPv4',
+   'kind','EndpointSlice','apiVersion','discovery.k8s.io/v1','addressType',s.family,
    'metadata',json_object('namespace',s.ns,'name',s.name,'resourceVersion',cast(rv AS TEXT),
      'uid',uuid_v4(),'creationTimestamp',strftime('%FT%TZ','now'),
      'labels',json_object('kubernetes.io/service-name',s.service,'endpointslice.kubernetes.io/managed-by','endpointslice-controller.k8s.io'),
@@ -85,7 +86,7 @@ CREATE TEMP TRIGGER publish_slices INSTEAD OF INSERT ON service_refresh BEGIN
   '$.metadata.uid',objects.doc->>'$.metadata.uid',
   '$.metadata.creationTimestamp',objects.doc->>'$.metadata.creationTimestamp')
  WHERE objects.doc->>'$.metadata.labels."endpointslice.kubernetes.io/managed-by"'='endpointslice-controller.k8s.io'
- AND (objects.doc->'$.endpoints' IS NOT excluded.doc->'$.endpoints' OR objects.doc->'$.ports' IS NOT excluded.doc->'$.ports');
+ AND (objects.doc->>'$.addressType' IS NOT excluded.doc->>'$.addressType' OR objects.doc->'$.endpoints' IS NOT excluded.doc->'$.endpoints' OR objects.doc->'$.ports' IS NOT excluded.doc->'$.ports');
  DELETE FROM objects WHERE resource='endpoints'
   AND doc->>'$.metadata.labels."endpoints.kubernetes.io/managed-by"'='endpoint-controller'
   AND NOT EXISTS(SELECT 1 FROM service_slices s WHERE s.ns=objects.ns AND s.service=objects.name);

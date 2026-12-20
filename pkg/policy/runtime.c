@@ -23,7 +23,8 @@ bool policy_attach(struct bpf_object *obj, int cg) {
     perms = bpf_object__find_map_fd_by_name(obj, "permissions");
     state = bpf_object__find_map_fd_by_name(obj, "enforcement");
     return ids >= 0 && slots >= 0 && perms >= 0 && state >= 0 && hook(obj, cg, "send4") &&
-           hook(obj, cg, "protocols") && hook(obj, cg, "connect6") && hook(obj, cg, "send6");
+           hook(obj, cg, "protocols") && hook(obj, cg, "connect6") && hook(obj, cg, "send6") &&
+           hook(obj, cg, "recv4") && hook(obj, cg, "recv6");
 }
 bool policy_identity(unsigned slot) {
     int fd = socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
@@ -42,7 +43,8 @@ static bool mode(unsigned m) {
     return !bpf_map_update_elem(state, &zero, &m, BPF_ANY);
 }
 static void invalidate(sqlite3_context *ctx, int n, sqlite3_value **v) {
-    if (dirty || (!active && strncmp((const char *)sqlite3_value_text(v[0]), "cilium", 6))) return;
+    const char *resource = (const char *)sqlite3_value_text(v[0]);
+    if (dirty || (!active && strncmp(resource, "cilium", 6) && strcmp(resource, "networkpolicies"))) return;
     if (state >= 0 && !mode(UPDATING)) {
         sqlite3_result_error(ctx, "cannot invalidate policy", -1);
         return;
@@ -56,27 +58,36 @@ bool policy_init(sqlite3 *db, struct event_base *base) {
            grants_init() && egress_init();
 }
 
-static bool append(json_t *spec, const char *ns) {
-    if (!valid_spec(spec, ns)) return false;
+static bool add_port(unsigned port) {
+    if (!port) return true;
+    for (size_t i = 0; i < nports; i++) if (ports[i] == port) return true;
+    unsigned *more = realloc(ports, (nports + 1) * sizeof(*ports));
+    if (!more) return false;
+    ports = more;
+    ports[nports++] = port;
+    return true;
+}
+
+static bool append(json_t *spec, const char *ns, bool standard) {
+    if (standard ? !valid_network_policy(spec) : !valid_spec(spec, ns)) return false;
     struct rule *next = realloc(rules, (count + 1) * sizeof(*rules));
     if (!next) return false;
     rules = next;
-    rules[count++] = (struct rule){spec, ns};
+    rules[count++] = (struct rule){standard, spec, ns};
     const char *directions[] = {"ingress", "egress", "ingressDeny", "egressDeny"};
     for (int d = 0; d < 4; d++) {
         size_t i, j, k;
         json_t *r, *p, *v;
-        each(i, r, get(spec, directions[d])) each(j, p, get(r, "toPorts")) each(k, v, get(p, "ports")) {
-            unsigned port = atoi(str(get(v, "port")));
-            size_t idx = 0;
-            while (idx < nports && ports[idx] != port)
-                idx++;
-            if (idx == nports) {
-                unsigned *more = realloc(ports, (nports + 1) * sizeof(*ports));
-                if (!more) return false;
-                ports = more;
-                ports[nports++] = port;
+        if (standard) {
+            each(i, r, get(spec, directions[d])) each(j, p, get(r, "ports")) {
+                unsigned start = json_integer_value(get(p, "port"));
+                unsigned end = json_integer_value(get(p, "endPort")) ?: start;
+                for (unsigned port = start; port <= end; port++) if (!add_port(port)) return false;
             }
+            continue;
+        }
+        each(i, r, get(spec, directions[d])) each(j, p, get(r, "toPorts")) each(k, v, get(p, "ports")) {
+            if (!add_port(atoi(str(get(v, "port"))))) return false;
         }
     }
     return true;
@@ -102,10 +113,10 @@ static bool snapshot(void) {
         json_t *s = get(doc, "spec");
         size_t i;
         if (s) {
-            if (!append(s, ns)) return false;
+            if (!append(s, ns, !strcmp((const char *)sqlite3_column_text(sql_policies, 2), "networkpolicies"))) return false;
         } else {
             if (!json_array_size(get(doc, "specs"))) return false;
-            each(i, s, get(doc, "specs")) if (!append(s, ns)) return false;
+            each(i, s, get(doc, "specs")) if (!append(s, ns, false)) return false;
         }
     }
     if (rc != SQLITE_DONE || !count) return rc == SQLITE_DONE;
@@ -120,6 +131,10 @@ static bool snapshot(void) {
             json_decref(doc);
             return false;
         }
+        size_t i, j;
+        json_t *container, *port;
+        each(i, container, get(get(doc, "spec"), "containers")) each(j, port, get(container, "ports"))
+            if (get(port, "name") && !add_port(json_integer_value(get(port, "containerPort")))) return false;
         json_t *meta = get(doc, "metadata");
         const char *labels = (const char *)sqlite3_column_text(sql_identities, 3);
         pods[slot] = (struct endpoint){doc, get(meta, "labels"), labels ? json_loads(labels, 0, NULL) : NULL,
@@ -132,9 +147,11 @@ static bool snapshot(void) {
 }
 
 bool install(struct flow f) {
-    struct flow_key key = {f.src, f.ip, f.port, f.proto};
+    struct flow_key key = {f.src, f.ip, f.port, f.proto | (f.ipv6 ? IPV6_FLOW : 0)};
     struct tls tls = {0};
     int action = verdict(f, &tls);
+    // The inspection gateway listens on IPv4. Never bypass it over IPv6.
+    if (f.ipv6 && action == INSPECT) action = DROP;
     struct decision d = {action, 0};
     if (action == INSPECT || (action == DIRECT && (f.ip & 0xffffff00) != POD_NET && f.ip != KUBE_API)) {
         int p = gateway(f, tls);
@@ -146,7 +163,7 @@ bool install(struct flow f) {
         }
     }
     if (f.port) {
-        struct flow_key wildcard = {f.src, f.ip, 0, f.proto};
+        struct flow_key wildcard = {f.src, f.ip, 0, key.protocol};
         struct decision prior;
         if (bpf_map_lookup_elem(perms, &wildcard, &prior)) {
             if (d.action == DROP) return true;
@@ -175,9 +192,13 @@ bool rebuild(void) {
                     for (size_t i = 0; i <= nports; i++) {
                         unsigned port = i ? ports[i - 1] : 0;
                         struct flow f = {src, POD_NET + dst, port, 6};
-                        if (!install(f)) return false;
-                        f.proto = 17;
-                        if (!install(f)) return false;
+                        for (int family = 0; family < 2; family++) {
+                            f.ipv6 = family;
+                            f.proto = 6;
+                            if (!install(f)) return false;
+                            f.proto = 17;
+                            if (!install(f)) return false;
+                        }
                     }
                 }
             // Never install a wildcard for the bridge. The dynamically allocated

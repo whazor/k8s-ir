@@ -9,6 +9,7 @@ INSERT INTO types VALUES
  ('horizontalpodautoscalers','HorizontalPodAutoscaler',1,'autoscaling/v2',1),
  ('certificatesigningrequests','CertificateSigningRequest',0,'certificates.k8s.io/v1',1),
  ('events','Event',1,'events.k8s.io/v1',1),
+ ('networkpolicies','NetworkPolicy',1,'networking.k8s.io/v1',1),
  ('ciliumnetworkpolicies','CiliumNetworkPolicy',1,'cilium.io/v2',1),
  ('ciliumclusterwidenetworkpolicies','CiliumClusterwideNetworkPolicy',0,'cilium.io/v2',1),
  ('ingressclasses','IngressClass',0,'networking.k8s.io/v1',1),
@@ -53,7 +54,7 @@ INSERT INTO types VALUES
  ('deployments','Deployment',1,'apps/v1',1);
 CREATE TEMP TABLE watchable(resource TEXT PRIMARY KEY);
 INSERT INTO watchable VALUES
- ('ciliumnetworkpolicies'),('ciliumclusterwidenetworkpolicies'),
+ ('networkpolicies'),('ciliumnetworkpolicies'),('ciliumclusterwidenetworkpolicies'),
  ('controllerrevisions'),('daemonsets'),('replicationcontrollers'),('flowschemas'),('prioritylevelconfigurations'),
  ('runtimeclasses'),('ingressclasses'),('ingresses'),('certificatesigningrequests'),
  ('persistentvolumes'),('persistentvolumeclaims'),('storageclasses'),('csinodes'),('csidrivers'),('csistoragecapacities'),('volumeattachments'),
