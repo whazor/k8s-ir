@@ -93,10 +93,10 @@ for name in ("preview.js", "shell.js", "demo.js"):
 
 renderer = markdown.Markdown(extensions=["fenced_code", "tables", "toc", "sane_lists"])
 article = renderer.convert((source.parent / "BLOG.md").read_text())
-# Frame the illustration within the supplied screenshot, above the benchmarks.
-illustration = """<div style="position:relative;aspect-ratio:768/259;overflow:hidden;border-radius:16px">
-  <img src="docs/assets/k8s-ir.png" alt="A Kubernetes server connected to four smaller machines" style="position:absolute;width:106.12%;max-width:none;left:-3.39%;top:-22.78%">
-</div>"""
+illustration = (
+    '<img src="docs/assets/cluster.svg" alt="A Kubernetes server stack connected to four containers" '
+    'width="840" height="284" style="display:block;width:100%;height:auto;border-radius:13px">'
+)
 source_link = '<a href="https://github.com/whazor/k8s-ir">View the source on GitHub</a>'
 article = article.replace('</p>\n<h2 id="benchmarks">', f' {source_link}</p>\n{illustration}\n<h2 id="benchmarks">', 1)
 # Keep the embedded source files verbatim when fingerprinting the demo scripts.
