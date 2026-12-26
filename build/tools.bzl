@@ -7,10 +7,38 @@ def _build(ctx, args):
         fail(result.stderr)
     return result.stdout.strip()
 
-def _tools(ctx):
+def _system_tools(ctx):
+    # The host compiler, its C++ headers and libLLVM must have the same ABI.
+    config = ctx.which("llvm-config-21") or ctx.which("llvm-config")
+    if not config:
+        fail("Install LLVM 21 development tools or set --repo_env=K8S_IR_TOOLCHAIN=nix")
+    llvm = ctx.execute([config, "--prefix"]).stdout.strip()
+    if not ctx.path(llvm + "/bin/clang").exists:
+        fail("Install Clang alongside LLVM in " + llvm)
+    paths = {name: llvm for name in [
+        "LLVM", "LLVM_LIB", "LLVM_DEV", "CLANG", "CLANG_LIB", "CLANG_DEV", "BPF_CLANG",
+    ]}
+    for name in [
+        "GLIBC_BIN", "EVENT_DEV", "PQ_DEV", "PQ", "SQLITE_DEV", "JANSSON", "JANSSON_DEV",
+        "SSL_DEV", "EVENT", "EVENT_SSL", "SQLITE", "PYTHON", "GIT", "CRUN", "CRIU",
+        "FUSE_DEV", "FUSE", "BPF", "UAPI", "IP", "BUSYBOX", "SSL", "OPENSSL",
+    ]:
+        paths[name] = "/usr"
+    paths["ARCH"] = {"aarch64": "arm64", "amd64": "amd64", "x86_64": "amd64"}[ctx.os.arch]
+    paths["YAML_PATH"] = ""
+    paths["TEST_PATH"] = "/usr/bin:/bin:/usr/sbin:/sbin"
+    paths["IP_BIN"] = "/sbin/ip" if ctx.path("/sbin/ip").exists else "/usr/sbin/ip"
+    paths["BUSYBOX_BIN"] = ctx.getenv("K8S_IR_BUSYBOX") or (
+        "/bin/busybox.static" if ctx.path("/bin/busybox.static").exists else "/bin/busybox"
+    )
+    ctx.file("result", json.encode(paths))
+    return paths
+
+def _nix_tools(ctx):
     manifest = _build(ctx, ["--expr", """
         with import <nixpkgs> {};
         writeText "ir-tools.json" (builtins.toJSON {
+          ARCH = stdenv.hostPlatform.go.GOARCH;
           CLANG = clang;
           GLIBC_BIN = glibc.bin;
           CLANG_DEV = llvmPackages.libclang.dev;
@@ -28,7 +56,9 @@ def _tools(ctx):
           EVENT = libevent.out;
           EVENT_SSL = libevent.openssl;
           SQLITE = sqlite.out;
+          # VM fixtures copy the interpreter and its stdlib into an initramfs.
           PYTHON = python3;
+          YAML_PATH = "${python3Packages.pyyaml}/${python3.sitePackages}";
           GIT = gitMinimal;
           CRUN = crun;
           CRIU = criu;
@@ -41,14 +71,24 @@ def _tools(ctx):
           BUSYBOX = pkgsStatic.busybox;
           SSL = openssl.out;
           OPENSSL = openssl.bin;
-          TEST_PATH = lib.makeBinPath [ bash bubblewrap coreutils file gawk gnugrep gnused findutils diffutils zip ];
+          TEST_PATH = lib.makeBinPath [ bash bubblewrap coreutils file zstd gawk gnugrep gnused findutils diffutils zip ];
         })
     """])
     paths = json.decode(ctx.read(manifest))
+    paths["IP_BIN"] = paths["IP"] + "/bin/ip"
+    paths["BUSYBOX_BIN"] = paths["BUSYBOX"] + "/bin/busybox"
+    return paths
+
+def _tools(ctx):
+    default = "nix" if ctx.path("/etc/NIXOS").exists else "system"
+    mode = ctx.getenv("K8S_IR_TOOLCHAIN", default)
+    if mode not in ("system", "nix"):
+        fail("K8S_IR_TOOLCHAIN must be system or nix")
+    paths = _system_tools(ctx) if mode == "system" else _nix_tools(ctx)
     ctx.file("BUILD.bazel", 'exports_files(["paths.bzl"])')
     ctx.file("paths.bzl", "".join(["%s = %s\n" % (k, repr(v)) for k, v in paths.items()]))
 
-nix_tools = repository_rule(implementation = _tools, local = True, environ = ["NIX_PATH"])
+linux_tools = repository_rule(implementation = _tools, local = True, environ = ["NIX_PATH"])
 
 def _policy_tools(ctx):
     manifest = _build(ctx, ["--expr", """
@@ -89,6 +129,8 @@ def _net_vm(ctx):
           python3 gitMinimal crun iproute2 libevent.out libevent.openssl
           sqlite.out openssl.out jansson.out libbpf
         ]; }}/store-paths
+        guest_loader=${stdenv.cc.bintools.dynamicLinker}
+        guest_cxx=${stdenv.cc.cc.lib}/lib
         guest_git=${gitMinimal}
         guest_python=${python3}/bin/python3
       ''

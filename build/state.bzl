@@ -125,7 +125,7 @@ def _native_image(ctx):
 
 k8s_native_image = rule(
     implementation = _native_image,
-    doc = "Build a local Pod image from a Nix-linked executable and files at absolute paths.",
+    doc = "Build a local Pod image from a Linux executable and files at absolute paths.",
     attrs = {
         "ref": attr.string(mandatory = True),
         "entrypoint": attr.label(allow_single_file = True, mandatory = True),
@@ -134,3 +134,52 @@ k8s_native_image = rule(
         "_prepare": attr.label(default = "//tools/oci:prepare.py", allow_single_file = True),
     },
 )
+
+
+def _local_store(ctx, config, layers):
+    store = ctx.actions.declare_directory(ctx.label.name + ".store")
+    ctx.actions.run(
+        executable = PYTHON + "/bin/python3",
+        arguments = ["-B", ctx.file._builder.path, store.path, ctx.attr.ref, config.path] + [f.path for f in layers],
+        inputs = [ctx.file._builder, ctx.file._prepare, config] + layers,
+        outputs = [store],
+        env = {"PATH": TEST_PATH},
+        execution_requirements = {"no-remote": "1"},
+        mnemonic = "LocalPodImage",
+    )
+    catalog = struct(path = store.path + "/catalog.json", short_path = store.short_path + "/catalog.json")
+    return [
+        DefaultInfo(files = depset([store])),
+        ImageInfo(ref = ctx.attr.ref, catalog = catalog, inputs = [store], uid = ctx.attr.uid),
+    ]
+
+_LOCAL_ATTRS = {
+    "ref": attr.string(mandatory = True),
+    "uid": attr.int(),
+    "_builder": attr.label(default = "//tools/oci:local.py", allow_single_file = True),
+    "_prepare": attr.label(default = "//tools/oci:prepare.py", allow_single_file = True),
+}
+
+def _local_image(ctx):
+    return _local_store(ctx, ctx.file.config, ctx.files.layers)
+
+k8s_local_image = rule(
+    implementation = _local_image,
+    doc = "Import a Linux OCI config and ordered layer blobs from local Bazel targets.",
+    attrs = dict(_LOCAL_ATTRS, config = attr.label(allow_single_file = True, mandatory = True),
+                 layers = attr.label_list(allow_files = True, mandatory = True)),
+)
+
+def rules_img_adapter(manifest_provider):
+    """Pass rules_img's ImageManifestInfo here to avoid a dependency for other users."""
+    def _import(ctx):
+        manifest = ctx.attr.image[manifest_provider]
+        layers = [layer.blob for layer in manifest.layers]
+        if None in layers:
+            fail("Build a complete image with local layer blobs. Shallow and compact-only layers are unsupported.")
+        return _local_store(ctx, manifest.config, layers)
+
+    return rule(
+        implementation = _import,
+        attrs = dict(_LOCAL_ATTRS, image = attr.label(providers = [manifest_provider], mandatory = True)),
+    )

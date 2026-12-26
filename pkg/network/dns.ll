@@ -359,7 +359,11 @@ srv:
   %port = call i32 @c_sqlite3_column_int(ptr %st, i32 3)
   %p = trunc i32 %port to i16
   %be = call i16 @c_htons(i16 %p)
-  store i32 0, ptr %out, align 1
+  ; A zero weight removes every endpoint from some clients' selection pools.
+  store i16 0, ptr %out, align 1
+  %weight_ptr = getelementptr i8, ptr %out, i32 2
+  %weight = call i16 @c_htons(i16 100)
+  store i16 %weight, ptr %weight_ptr, align 1
   %port_ptr = getelementptr i8, ptr %out, i32 4
   store i16 %be, ptr %port_ptr, align 1
   br label %encode

@@ -178,7 +178,10 @@ define internal i32 @rename(ptr %from, ptr %to, i32 %flags) {
   %a = call ptr @relative(ptr %from)
   %b = call ptr @relative(ptr %to)
   %cwd = call i32 @c_AT_FDCWD()
-  %rc = call i32 @c_renameat2(i32 %cwd, ptr %a, i32 %cwd, ptr %b, i32 %flags)
+  %id = call i32 @c_SYS_renameat2()
+  %nr = zext i32 %id to i64
+  %renamed = call i64 @c_syscall(i64 %nr, i32 %cwd, ptr %a, i32 %cwd, ptr %b, i32 %flags)
+  %rc = trunc i64 %renamed to i32
   %result = call i32 @status(i32 %rc)
   ret i32 %result
 }

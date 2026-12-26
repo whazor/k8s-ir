@@ -88,10 +88,41 @@ K8S_IR_NETWORK=rootless K8S_IR_IMAGES="$work/images" k8s-ir
 
 ## Local development
 
-Run `direnv allow` once, then `./dev/start` to build and start the
-`k8s-ir` bgjob with the sample Nix image. Direnv puts the Bazel-pinned
-kubectl on PATH and selects a project-only kubeconfig. The job writes the
-current loopback port to that file whenever it starts.
+Build on Linux amd64 or arm64. On Apple Silicon, use an arm64 Linux machine
+in OrbStack. Keep the Bazel cache and image stores on the Linux filesystem.
+The server uses system tools by default on conventional Linux distributions.
+On NixOS, Bazel selects the Nix toolchain automatically.
+
+Use Bazel 9, Bash, Python 3.11 or newer, LLVM 21, Clang and their development
+headers. Install SQLite with ordered JSON aggregates, Jansson, OpenSSL,
+libevent with OpenSSL, libbpf and Linux headers. Use crun and iproute2 for Pods.
+Enable unprivileged user namespaces, OverlayFS, bridge and veth support.
+
+On Alpine, install the following packages after you install a compatible Bazel launcher.
+
+```sh
+sudo apk add bash clang21 clang21-dev llvm21-dev llvm21 lld21 g++ linux-headers \
+  libbpf-dev jansson-dev libevent-dev sqlite-dev busybox-static crun iproute2 \
+  fuse3-dev python3 py3-yaml openssl-dev openssl zstd
+timeout 30m bazel build //:server //:kubectl
+timeout 30m bazel test //:smoke //:workloads //tests/catalog:catalog
+```
+
+The rootless network and gateway tests need a static BusyBox with the
+`httpd`, `ip` and `wget` applets. Alpine's standard static build omits `httpd`.
+Set `--repo_env=K8S_IR_BUSYBOX=/absolute/path/to/busybox` for those tests.
+The gateway compiler uses PyYAML. Block copy-on-write tests require FUSE 3.
+
+To select Nix on another distribution, configure `<nixpkgs>` and pass
+`--repo_env=K8S_IR_TOOLCHAIN=nix`. The Nix importer fixture, Debian package
+tools, browser tests and virtual machine fixtures still use Nix.
+The packaged GitHub Action, Flux and Immich fixtures, and the QEMU network
+tests still target amd64.
+
+Run `direnv allow` once. Run `./dev/start` to start the `k8s-ir` background
+job with the pinned image catalog. To select a private catalog, set
+`K8S_IR_IMAGES` to its absolute path. Direnv selects the project kubeconfig
+and adds the pinned kubectl to PATH. The job updates the loopback port on each start.
 
 ```bash
 kubectl config current-context
@@ -104,7 +135,7 @@ The health check is at https://k8s-ir.localhost/readyz. Use
 `bgjob stop k8s-ir` to stop the cluster. Once it exits, `./dev/start`
 starts a fresh one. This development profile allows anonymous access.
 
-## Run a Pod in a separate cluster
+## Optional Nix image example
 
 Use Bazel 9.3.2 and Nix with `<nixpkgs>` configured. Rootless workloads
 require unprivileged user namespaces and mount support. Run this on a trusted
@@ -146,7 +177,7 @@ point `K8S_IR_BUNDLE` at that directory. Keep the Nix closure rooted while using
 
 ## Run with the offline test image catalog
 
-The conformance runner uses pinned Linux amd64 images from registry.k8s.io.
+The conformance runner uses pinned native Linux images from registry.k8s.io.
 To start the same runtime manually, prepare a fresh private directory per
 cluster. This requires user namespaces, OverlayFS and one of the two
 connected network modes. Use a disposable development environment. Anyone
@@ -173,6 +204,114 @@ Downward API projections, and per-container logs. Use a container name in
 log requests for multi-container Pods. The combined stdout and stderr
 capture is limited to 4 MiB per container and disappears on Pod deletion.
 
+## Local Bazel images
+
+The examples use `manual` to keep local fixtures out of wildcard builds.
+Run `bazel test //tests/runtime:local_image` to exercise a compressed image with a Job.
+
+Import a Linux Open Container Initiative image from a config and layer blobs.
+List the layers from base to application. The importer accepts plain tar, gzip
+and Zstandard. Use a numeric image user and the host architecture.
+
+```starlark
+load("//build:state.bzl", "k8s_local_image", "k8s_test")
+
+k8s_local_image(
+    name = "web",
+    tags = ["manual"],
+    ref = "local/web:dev",
+    config = ":config.json",
+    layers = [":base.tar.gz", ":app.tar.zst"],
+)
+
+k8s_test(name = "web_test", src = "check.py", local_images = [":web"], tags = ["manual"])
+```
+
+For a `rules_img` manifest, put this adapter in a consumer `.bzl` file.
+It uses the consumer's version of the provider.
+
+```starlark
+load("@rules_img//img:providers.bzl", "ImageManifestInfo")
+load("@k8s-ir//build:state.bzl", "rules_img_adapter")
+
+local_image = rules_img_adapter(ImageManifestInfo)
+```
+
+Call `local_image(name = "web", image = ":manifest", ref = "local/web:dev", tags = ["manual"])`
+in the consumer's BUILD file. Supply one platform and all layer blobs.
+Use eager base layers. Shallow manifests and compact-only layers have no local blobs.
+
+Bazel caches one store per image. Each cluster gets private scratch space and
+shares the immutable image directories. Bazel can normalize file permissions
+in directory outputs. Use the repository snapshot path for exact Unix modes.
+For a trusted Linux executable, use `k8s_native_image` to include its loader
+and libraries. This rule runs the host's `ldd`.
+
+To start a private cluster with the example image, run these commands.
+Append more store paths to the restore command to combine images.
+
+```sh
+timeout 30m bazel build //:server //tests/cluster-template:local_echo
+work="$(mktemp -d)"
+python3 build/cluster.py --restore "$work/images" bazel-bin/tests/cluster-template/local_echo.store
+K8S_IR_NETWORK=rootless K8S_IR_IMAGES="$work/images" bazel-bin/k8s-ir
+```
+
+Use `local/echo:busybox` in the Pod. Keep the Bazel outputs available for the
+life of the cluster. Never start the server with a Bazel output as its writable store.
+
+## Local HTTPS gateway
+
+Compile selected version 1 HTTPRoute documents into a table for one listener.
+Supply only HTTPRoute documents. Specify the exact parent namespace, Gateway
+and section. Route changes require a new table and a server restart.
+They do not require a new server binary.
+
+```starlark
+load("//build:gateway.bzl", "k8s_gateway")
+
+k8s_gateway(
+    name = "routes",
+    tags = ["manual"],
+    srcs = ["routes.yaml"],
+    listener = "envoy-gateway-system/dev-gateway/https-localhost",
+    upstream_tls = {"default/secure:443": "web.default.svc"},
+)
+```
+
+The listener uses a separate certificate and key. Supply absolute file paths at
+runtime. For each HTTPS backend, specify the certificate hostname in
+`upstream_tls` and supply the trusted certificate authority bundle.
+Other backends use plain HTTP. Set `version_header = "Example-Version"`
+to forward a custom application version header. The compiler does not read BackendTLSPolicy.
+
+```sh
+timeout 30m bazel build //:server //tests/network:routes
+K8S_IR_NETWORK=rootless K8S_IR_IMAGES="$work/images" \
+K8S_IR_GATEWAY_ROUTES="$PWD/bazel-bin/tests/network/routes.json" \
+K8S_IR_GATEWAY_CERT="$PWD/localhost.crt" K8S_IR_GATEWAY_KEY="$PWD/localhost.key" \
+K8S_IR_GATEWAY_CA="$PWD/backend-ca.crt" K8S_IR_GATEWAY_PORT=8443 bazel-bin/k8s-ir
+```
+
+The first output line gives the API address. The second gives the gateway
+address on loopback. Omit the port for automatic allocation. Use a client
+that sends the route hostname in both the TLS handshake and the Host header.
+
+The gateway supports HTTP/1.1 with exact hostnames, exact paths and the
+longest path prefix at a segment boundary. It resolves the current IPv4
+Service address for each request. Each rule selects one TCP Service in the
+route namespace. The compiler rejects filters, header matches, regex paths,
+cross-namespace backends and ambiguous routes. It does not enforce Gateway
+attachment policy. Select trusted routes explicitly.
+
+Use this for local tests. The proxy buffers requests up to 1 MiB and responses
+up to 16 MiB. It forwards selected application headers and one value per header.
+It rejects encoded paths, segments starting with a dot and repeated slashes. It does not support
+client certificates, streaming, upgrades, HTTP/2 or gRPC.
+
+Run `timeout 30m bazel test //tests/network:gateway` for a complete example
+with temporary certificates and real HTTP and HTTPS Pods.
+
 ## Networking
 
 Choose one mode per server with `K8S_IR_NETWORK`.
@@ -183,21 +322,13 @@ Choose one mode per server with `K8S_IR_NETWORK`.
 | `rootless` | Private user namespace, bridge and one veth per Pod | In-process round-robin proxy |
 | `ebpf` | Private bridge and one veth per Pod | Kernel cgroup socket hooks |
 
-For a fresh development cluster use `K8S_IR_NETWORK=rootless ./dev/start`.
-For an independent process with the sample image, run
-
-```bash
-bazel build //:server
-work="$(mktemp -d)"
-bazel run //:prepare -- "$work/bundle"
-K8S_IR_NETWORK=rootless K8S_IR_BUNDLE="$work/bundle" bazel-bin/k8s-ir
-```
+Use `./dev/start` for a fresh rootless development cluster.
 
 Both connected modes need Linux bridge and veth support. Prepare a fresh
 bundle for `network.json` and the private resolver configuration. Keep it at
 the same path. The API socket stays on the caller's loopback. A new cluster
 network namespace contains the bridge, DNS responder and Service addresses.
-The launcher runs the Nix-provided `ip` in batch mode to configure links.
+The launcher runs the configured `ip` in batch mode to configure links.
 No host interface, route or firewall changes are needed.
 
 Connected Pods receive both IPv4 (`10.42.0.0/24`) and IPv6 (`fd42::/64`) addresses.
@@ -211,6 +342,9 @@ source Pod's namespace. The proxy and BPF map each support up to 64
 backends per port. The OCI catalog routes to ready backends. The single-image bundle uses running processes.
 The rootless proxy opens a second connection, so the backend sees the
 bridge address. The eBPF hook rewrites the Pod's destination directly.
+
+Run the [Linux sandbox checks](dev/bpf-token/README.md) to verify isolated Pod traffic.
+The rootless check needs no BPF privileges. The optional token check delegates a limited policy inside a disposable guest.
 
 The easiest way to exercise eBPF is `bazel test //tests/network:ebpf`.
 This boots a disposable Linux guest under QEMU with no external network.
@@ -242,6 +376,10 @@ the original after each replacement. Run it explicitly with `bazel test //:immic
 
 ## Cache integration test setup
 
+On Apple Silicon, the [experimental local monitor](dev/hvf/README.md) can resume a whole Linux guest.
+Use its benchmark to keep a local service alive while each test restores a fresh copy.
+On Linux, use the [process fixture](tests/process/README.md) to restore a stopped child with a persistent Bazel worker.
+
 Follow [Reusable Bazel fixtures](docs/pages/07a-fixtures.md) to share a migrated
 PostgreSQL volume across tests and give each branch its own writable copy.
 
@@ -268,7 +406,7 @@ measure OverlayFS copy-up and compare PostgreSQL WAL segment sizes.
 ### Reuse the cluster in a Bazel test
 
 Add a `*_test.py` file to [tests/api](tests/api/BUILD.bazel) for a bare
-server, [tests/runtime](tests/runtime/BUILD.bazel) for the Nix hello image,
+server, [tests/runtime](tests/runtime/BUILD.bazel) for local and Nix images,
 or [tests/catalog](tests/catalog/BUILD.bazel) for HTTPS and the shared OCI
 snapshot. Bazel gives each file a separate cluster and cache entry.
 For example, run `tests/catalog/example_test.py` with
@@ -431,7 +569,7 @@ rollback and retry.
 | `pkg/watch` | Watch streams, selectors and bounded event history |
 | `pkg/linux`, `tools/bindgen` | [Header imports and C wrapper generation](tools/bindgen/README.md) |
 | `images`, `tools/nix`, `tools/oci` | Sample Nix image, bundle preparation and pinned OCI catalog |
-| `build`, `tests` | Bazel rules, Nix toolchain selection and verification |
+| `build`, `tests` | Bazel rules, toolchain selection and verification |
 
 The server links handwritten LLVM IR, Clang-compiled policy modules, generated
 C bindings and embedded SQL. SQLite implements parts of admission, object mutation,
@@ -478,7 +616,7 @@ kubelet protocol.
 The Node and kubernetes Service are bootstrapped records.
 
 `images/hello.nix` uses nix-snapshotter's nix2container. The preparer checks
-OCI descriptors and consumes a single Linux amd64 layer with the nix-closure
+OCI descriptors and consumes a single native Linux layer with the nix-closure
 annotation. It mounts realized store paths read-only. This Nix bundle mode
 supports one preselected image, one container and the image entrypoint.
 The catalog mode supports up to 32 containers per standalone Pod. It maps
@@ -490,10 +628,9 @@ Readiness failures emit `Unhealthy` Warning Events. Repeated failures
 increment the same Event's count for each Pod UID and container.
 Check the Ready condition separately from the Running phase.
 
-Bazel pins kubectl, e2e.test and the comparison binary by SHA-256. Compiler,
-libraries, test tools and crun follow the machine's Nixpkgs. Actions that use
-host Nix store paths or Linux namespaces are local. Image realization can
-use the configured Nix builders.
+Bazel pins kubectl, e2e.test and the comparison binary by SHA-256. The system
+toolchain uses host libraries and tools. The optional Nix toolchain uses the
+configured Nixpkgs. Actions that need Linux namespaces run locally.
 
 ## License
 

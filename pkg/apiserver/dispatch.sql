@@ -424,7 +424,7 @@ UPDATE candidate_objects SET doc=json_set(doc,
  AND NOT coalesce(doc->>'$.spec.manualSelector',0);
 UPDATE candidate_objects SET doc=json_set(doc,'$.status',json_object(
  'acceptedNames',json(doc->'$.spec.names'),
- 'storedVersions',(SELECT json_group_array(value->>'$.name') FROM json_each(doc,'$.spec.versions') WHERE value->>'$.storage'),
+ 'storedVersions',json((SELECT json_group_array(value->>'$.name') FROM json_each(doc,'$.spec.versions') WHERE value->>'$.storage')),
  'conditions',json_array(json_object('type','NamesAccepted','status','True','reason','NoConflicts'),
                          json_object('type','Established','status','True','reason','InitialNamesAccepted'))))
  WHERE resource='customresourcedefinitions' AND name IN

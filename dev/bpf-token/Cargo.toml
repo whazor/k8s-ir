@@ -1,0 +1,12 @@
+[package]
+name = "bpf-token"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[[bin]]
+name = "bpf-token"
+path = "main.rs"
+
+[dependencies]
+rustix = { version = "1.1.5", features = ["mount"] }

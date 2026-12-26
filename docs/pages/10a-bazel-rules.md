@@ -20,7 +20,7 @@ k8s_test(
 )
 ```
 
-For a fresh server, choose `snapshot`, `images` with `layers`, or `nix_image` to run Pods. With `parent`, declare images and volumes on the checkpoint. Both modes accept `users` to enable TLS and select the first identity for the kubeconfig. Only fresh servers accept `env` and `tls` directly.
+For a fresh server, choose `local_images`, `snapshot`, `images` with `layers`, or `nix_image` to run Pods. With `parent`, declare images and volumes on the checkpoint. Both modes accept `users` to enable TLS and select the first identity for the kubeconfig. Only fresh servers accept `env` and `tls` directly.
 
 ## k8s_ir_process_test
 
@@ -46,9 +46,43 @@ k8s_image(
 )
 ```
 
+## k8s_local_image
+
+Build a store from a Linux OCI config and ordered layers for the host architecture. Use a numeric image user. Supply layers from base to application as tar, gzip or Zstandard. Each test restores a private writable store. Image references must be unique.
+
+```starlark
+load("//build:state.bzl", "k8s_local_image", "k8s_test")
+
+k8s_local_image(
+    name = "app",
+    ref = "local/app:dev",
+    config = ":config.json",
+    layers = [":base.tar.gz", ":app.tar.zst"],
+)
+
+k8s_test(name = "app_test", src = "check.py", local_images = [":app"])
+```
+
+## k8s_gateway
+
+Compile v1 HTTPRoute files for a single Gateway namespace, name and section. Each rule selects one same-namespace Service port. Use exact hostnames and Exact or PathPrefix matches. The compiler rejects ambiguous matches, filters and cross-namespace backends.
+
+```starlark
+load("//build:gateway.bzl", "k8s_gateway")
+
+k8s_gateway(
+    name = "routes",
+    srcs = ["routes.yaml"],
+    listener = "default/dev/https",
+    upstream_tls = {"default/web:443": "web.default.svc"},
+)
+```
+
+Set `K8S_IR_GATEWAY_ROUTES` to the generated `routes.json` and provide [listener credentials](configuration.html#https-gateway). Only backends listed in `upstream_tls` use TLS. Rebuild the table and restart the server after changing routes.
+
 ## k8s_native_image
 
-Builds a Pod image from a Nix-linked executable and its shared libraries. Each key in `files` is an absolute destination inside the image. Each value selects one Bazel file.
+Builds a Pod image from a trusted Linux executable and its shared libraries. Each key in `files` is an absolute destination inside the image. Each value selects one Bazel file.
 
 ```starlark
 load("//build:state.bzl", "k8s_native_image")

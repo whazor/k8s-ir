@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# Run under Bazel's linux-sandbox only. The caller passes its network namespace
+# so a local fallback cannot silently turn this into a host network test.
+set -euo pipefail
+
+network=$(readlink /proc/self/ns/net)
+if [[ "$network" == "${K8S_IR_OUTER_NET:?missing outer network namespace}" || $(ls /sys/class/net) != lo ]]; then
+    echo "Expected a private loopback network" >&2
+    exit 1
+fi
+
+if [[ $(stat -f -c %T /sys/fs/cgroup) == cgroup2fs ]]; then
+    exec "$@"
+fi
+
+# Bazel mounts fresh sysfs over the cgroup mount. crun still checks the
+# filesystem type even with cgroup management disabled. BusyBox unshare
+# lacks --cgroup, so let Python create that namespace after the user mapping.
+exec unshare -Urm python3 -B -c '
+import os
+import subprocess
+import sys
+
+os.unshare(os.CLONE_NEWCGROUP)
+subprocess.run(
+    ["mount", "-t", "cgroup2", "-o", "ro,nosuid,nodev,noexec", "none", "/sys/fs/cgroup"],
+    check=True,
+)
+if not os.statvfs("/sys/fs/cgroup").f_flag & os.ST_RDONLY:
+    raise RuntimeError("Expected a read-only control group mount")
+print("Private loopback network and read-only cgroup2 mount ready", flush=True)
+os.execvp(sys.argv[1], sys.argv[1:])
+' "$@"

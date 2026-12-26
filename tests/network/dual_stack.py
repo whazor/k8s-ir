@@ -117,9 +117,9 @@ def check():
 
     def probe(ip, port, udp, allowed=True, connected=False):
         print(mode, ip, port, "UDP" if udp else "TCP", "allow" if allowed else "deny", flush=True)
-        index = int(":" in ip)
+        index = int(":" in ip and not ip.startswith("::ffff:"))
         kind = socket.SOCK_DGRAM if udp else socket.SOCK_STREAM
-        with inside(dst), sock(ip, kind) as listener:
+        with inside(dst), sock(ips[index], kind) as listener:
             listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             listener.bind((ips[index], 8080))
             if not udp:
@@ -149,6 +149,13 @@ def check():
         probe(ip, 80, False)
         probe(ip, 80, True)
         probe(ip, 80, True, connected=True)
+    v4 = api(services, {"metadata": {"name": "ipv4"}, "spec": {
+        "selector": {"app": "echo"}, "ports": ports}})["spec"]
+    # A dual-stack Service also has an IPv6 map entry at the same slot.
+    # An IPv4-only Service catches use of the wrong address family during lookup.
+    mapped = "::ffff:" + v4["clusterIP"]
+    probe(mapped, 80, False)
+    probe("::ffff:" + vip["clusterIPs"][0], 80, False)
     rules = "/apis/networking.k8s.io/v1/namespaces/default/networkpolicies"
     deny = {"metadata": {"name": "isolate"}, "spec": {"podSelector": {}}}
     if mode == "rootless":
@@ -159,6 +166,7 @@ def check():
         api(rules, {"metadata": {"name": "invalid"}, "spec": {"podSelector": {}, "ingress": [rule]}},
             status=(422,))
     assert api(rules, deny)["spec"]["policyTypes"] == ["Ingress"]
+    probe(mapped, 80, False, False)
     for ip in vip["clusterIPs"]:
         probe(ip, 80, False, False)
         probe(ip, 80, True, False)

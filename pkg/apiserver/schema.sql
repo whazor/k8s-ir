@@ -86,7 +86,7 @@ INSERT OR IGNORE INTO objects SELECT 'priorityclasses','',key,json_object('kind'
  FROM json_each('{"system-cluster-critical":2000000000,"system-node-critical":2000001000}');
 INSERT INTO endpoints VALUES
  ('/readyz','ok'),('/livez','ok'),('/healthz','ok'),
- ('/version','{"major":"1","minor":"34","gitVersion":"v1.34.1-ir","platform":"linux/amd64"}'),
+ ('/version','{"major":"1","minor":"34","gitVersion":"v1.34.1-ir","platform":"linux/@ARCH@"}'),
  ('/api','{"kind":"APIVersions","apiVersion":"v1","versions":["v1"]}');
 -- Admission and defaulting build one candidate. The final store write
 -- emits one mutation for watches and avoids preparing the full trigger

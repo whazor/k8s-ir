@@ -1,6 +1,11 @@
 load("@deb_tools//:tools.bzl", "DPKG", "PATCHELF")
-load("@tools//:paths.bzl", "BPF", "CLANG", "EVENT", "EVENT_SSL", "SSL", "TEST_PATH")
+load("@tools//:paths.bzl", "ARCH", "BPF", "CLANG", "EVENT", "EVENT_SSL", "SSL", "TEST_PATH")
 load(":apt.bzl", "apt_repository")
+
+_INTERPRETER = {
+    "amd64": "/lib64/ld-linux-x86-64.so.2",
+    "arm64": "/lib/ld-linux-aarch64.so.1",
+}[ARCH]
 
 genrule(
     name = "sqlite",
@@ -14,7 +19,7 @@ genrule(
     name = "jansson",
     srcs = ["@deb_jansson//file"],
     outs = ["libjansson.so.4"],
-    cmd = "export PATH=" + TEST_PATH + "; " + DPKG + " -x $< $@.tmp && cp $@.tmp/usr/lib/x86_64-linux-gnu/libjansson.so.4 $@",
+    cmd = "export PATH=" + TEST_PATH + "; " + DPKG + " -x $< $@.tmp && cp $@.tmp/usr/lib/*-linux-gnu/libjansson.so.4 $@",
     tags = ["no-remote"],
 )
 
@@ -25,7 +30,7 @@ genrule(
     cmd = CLANG + "/bin/clang -O2 -Wno-unused-command-line-argument $(SRCS) " +
           " ".join(["-L" + lib + "/lib" for lib in [EVENT_SSL, EVENT, SSL, BPF]]) +
           " -lbpf -levent_openssl -lssl -lcrypto -levent -lm -o $@ && " +
-          PATCHELF + " --remove-rpath --set-interpreter /lib64/ld-linux-x86-64.so.2 $@",
+          PATCHELF + " --remove-rpath --set-interpreter " + _INTERPRETER + " $@",
     tags = ["no-remote"],
 )
 

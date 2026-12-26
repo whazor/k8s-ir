@@ -28,6 +28,18 @@ See [Cilium policies](policies.html) for the JSON formats.
 
 Choose one image source. The OCI catalog needs a connected [network mode](networking.html). Use a dedicated test VM for eBPF.
 
+## HTTPS gateway
+
+Set these variables separately from the API credentials. The [gateway](networking.html#local-https-gateway) requires `K8S_IR_NETWORK=rootless`. Use absolute paths.
+
+| Variable | Meaning |
+| --- | --- |
+| `K8S_IR_GATEWAY_ROUTES` | Compiled route table. Omit to disable the listener |
+| `K8S_IR_GATEWAY_CERT` | PEM certificate chain for the listener |
+| `K8S_IR_GATEWAY_KEY` | Matching private key |
+| `K8S_IR_GATEWAY_CA` | Trusted CA bundle, required for HTTPS backends |
+| `K8S_IR_GATEWAY_PORT` | Loopback port. Omit for automatic allocation |
+
 ## Persistent state
 
 ```bash

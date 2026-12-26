@@ -35,8 +35,9 @@ def prepare(image, bundle):
         closure = store_path(layer["annotations"]["containerd.io/snapshot/nix-closure"])
         paths = [store_path(p) for p in (closure / "store-paths").read_text().splitlines()]
         config = json.loads(blob(manifest["config"]))
-        if (config["os"], config["architecture"]) != ("linux", "amd64"):
-            raise ValueError("expected linux/amd64")
+        arch = {"aarch64": "arm64", "x86_64": "amd64"}[os.uname().machine]
+        if (config["os"], config["architecture"]) != ("linux", arch):
+            raise ValueError(f"expected linux/{arch}")
         settings = config["config"]
         if settings.get("User", "0") not in ("", "0", "root"):
             raise ValueError("only namespace uid 0 is supported")

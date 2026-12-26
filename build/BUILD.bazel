@@ -1,4 +1,4 @@
-exports_files(["embed.py", "sqlite_program.py"])
+exports_files(["embed.py", "sqlite_program.py", "routes.py"])
 
 exports_files(["cluster.sh", "cluster.py"])
 exports_files(["volume.py", "volume_worker.py", "operation.py", "overlay.py"])

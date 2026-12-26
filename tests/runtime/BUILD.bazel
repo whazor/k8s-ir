@@ -3,14 +3,34 @@ load("//build:state.bzl", "k8s_test")
 
 package(default_visibility = ["//tests:__pkg__"])
 
-[k8s_test(
-    name = src.removesuffix("_test.py"),
-    src = src,
+k8s_test(
+    name = "workloads",
+    src = "workloads_test.py",
+    images = "//tests/cluster-template:images.json",
+    layers = "//tests/cluster-template:layers",
+    data = ["//tests:client.py"],
+    env = {"PYTHONPATH": "tests:tools/oci"},
+    size = "small",
+)
+
+k8s_test(
+    name = "local_image",
+    src = "workloads_test.py",
+    local_images = ["//tests/cluster-template:local_echo"],
+    data = ["//tests:client.py", "//tools/oci:prepare.py"],
+    env = {"PYTHONPATH": "tests:tools/oci"},
+    size = "small",
+    tags = ["manual"],
+)
+
+k8s_test(
+    name = "runtime",
+    src = "runtime_test.py",
     nix_image = "@hello//:image",
-    data = ["//tests:client.py"] + (["hello.py"] if src == "runtime_test.py" else []),
+    data = ["//tests:client.py", "hello.py"],
     env = {"PYTHONPATH": "tests"},
     size = "small",
-) for src in glob(["*_test.py"])]
+)
 
 k8s_ir_process_test(
     name = "benchmark",

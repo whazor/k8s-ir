@@ -1,6 +1,6 @@
 load("//build:sqlite.bzl", "sqlite_program")
 load("//build:ir.bzl", "ir_object", "ir_program", "ir_listing")
-load("@tools//:paths.bzl", "BPF", "JANSSON", "IP", "CLANG", "CRUN", "EVENT", "EVENT_SSL", "PYTHON", "SQLITE", "SSL", "TEST_PATH")
+load("@tools//:paths.bzl", "BPF", "JANSSON", "IP_BIN", "CLANG", "CRUN", "EVENT", "EVENT_SSL", "PYTHON", "SQLITE", "SSL", "TEST_PATH")
 
 exports_files(["BLOG.md"], visibility = ["//website:__pkg__"])
 
@@ -23,7 +23,7 @@ genrule(
     name = "embedded",
     srcs = ["//build:embed.py", "//pkg/network:connect4"],
     outs = ["embedded.ll"],
-    cmd = PYTHON + "/bin/python3 $(location //build:embed.py) " + CRUN + "/bin/crun " + IP + "/bin/ip $(location //pkg/network:connect4) > $@",
+    cmd = PYTHON + "/bin/python3 $(location //build:embed.py) " + CRUN + "/bin/crun " + IP_BIN + " $(location //pkg/network:connect4) > $@",
     tags = ["no-remote"],
 )
 
@@ -32,7 +32,7 @@ ir_object(name = "data", src = ":embedded")
 sqlite_program(
     name = "sqlite",
     srcs = SQL,
-    statements = ["credentials", "identities", "policies", "input", "lookup_env", "probe_result", "pod_table", "result", "subscribe_sql"],
+    statements = ["credentials", "gateway_target", "identities", "policies", "input", "lookup_env", "probe_result", "pod_table", "result", "subscribe_sql"],
     scripts = ["dispatch", "read_dispatch", "expire", "probe_due", "publish", "running", "set_step"],
 )
 

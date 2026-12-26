@@ -37,9 +37,9 @@ CREATE TEMP TRIGGER try_schedule INSTEAD OF INSERT ON queued_pods BEGIN
    '$.spec.terminationGracePeriodSeconds',coalesce(doc->>'$.spec.terminationGracePeriodSeconds',30),'$.status',
    json(CASE WHEN slot IS NULL AND EXISTS(SELECT 1 FROM connected) THEN '{"phase":"Pending","reason":"PodCIDRExhausted"}'
      WHEN sandbox.uid IN mount_errors THEN json_object('phase','Pending','containerStatuses',
-       (SELECT json_group_array(json_object('name',container_name,'image',ref,'ready',json('false'),
+       json((SELECT json_group_array(json_object('name',container_name,'image',ref,'ready',json('false'),
           'restartCount',0,'state',json('{"waiting":{"reason":"CreateContainerConfigError","message":"Cannot resolve volume mount"}}')) ORDER BY idx)
-        FROM tasks t WHERE t.uid=sandbox.uid))
+        FROM tasks t WHERE t.uid=sandbox.uid)))
      WHEN EXISTS(SELECT 1 FROM tasks t WHERE t.uid=sandbox.uid AND pid<=0) THEN '{"phase":"Pending","reason":"ImageUnavailable"}'
      WHEN slot IS NOT NULL THEN json_object('phase','Pending','reason','ContainerCreating',
        'hostIP','10.42.0.1','hostIPs',json_array(json_object('ip','10.42.0.1'),json_object('ip','fd42::1')),

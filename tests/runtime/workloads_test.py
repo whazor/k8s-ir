@@ -1,9 +1,52 @@
-"""Single-node controller contracts using an actual nix-snapshotter image."""
-import os
+"""Single-node controller contracts with a local Bazel image."""
+import gzip
+import hashlib
+import io
 from pathlib import Path
+import tarfile
+import tempfile
 import time
 
 from client import Client
+from prepare import cache_layer, unpack
+
+
+def check_layer_cache():
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        blob = root / "layer.gz"
+        layers = []
+        for files in ({"bin/keep": b"shared", "old": b"remove", "app": b"v1"},
+                      {".wh.old": b"", "app": b"v2"}):
+            raw = io.BytesIO()
+            with tarfile.open(fileobj=raw, mode="w") as archive:
+                for name, data in files.items():
+                    entry = tarfile.TarInfo(name)
+                    entry.mode = 0o755
+                    entry.size = len(data)
+                    archive.addfile(entry, io.BytesIO(data))
+            blob.write_bytes(gzip.compress(raw.getvalue()))
+            digest = hashlib.sha256(raw.getvalue()).hexdigest()
+            cache_layer(blob, root / digest, "sha256:" + digest)
+            layers.append(root / digest)
+        try:
+            cache_layer(blob, root / "invalid", "sha256:" + "0" * 64)
+        except ValueError as exc:
+            assert "digest mismatch" in str(exc)
+        else:
+            raise AssertionError("accepted a layer with a wrong DiffID")
+        assert not (root / "invalid").exists()
+        blob.unlink()
+        first, second = root / "first", root / "second"
+        first.mkdir()
+        second.mkdir()
+        unpack(first, layers[:1])
+        unpack(second, layers)
+        assert (first / "bin/keep").samefile(second / "bin/keep")
+        assert (first / "bin/keep").stat().st_mode & 0o777 == 0o755
+        assert (first / "old").exists() and not (second / "old").exists()
+        assert (first / "app").read_bytes() == b"v1"
+        assert (second / "app").read_bytes() == b"v2"
 
 
 def check(api, image):
@@ -74,6 +117,7 @@ def check(api, image):
     assert job["status"].get("succeeded") == 1, job
     child, = api(pods)["items"]
     assert child["status"]["phase"] == "Succeeded"
+    assert b"Hello, world!" in api(pods + "/" + child["metadata"]["name"] + "/log")
     api(jobs + "/hello", "DELETE")
     assert not api(pods)["items"]
 
@@ -96,6 +140,5 @@ def check(api, image):
     assert not api(pods)["items"]
 
 
-
-check(Client(), os.environ["K8S_IR_IMAGE"])
-assert "Hello, world!" in Path(os.environ["K8S_IR_LOG"]).read_text()
+check_layer_cache()
+check(Client(), "local/echo:busybox")

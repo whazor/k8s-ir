@@ -2,7 +2,7 @@ module(name = "k8s-ir")
 
 bazel_dep(name = "rules_shell", version = "0.6.1")
 
-toolchain = use_repo_rule("//build:tools.bzl", "nix_tools")
+toolchain = use_repo_rule("//build:tools.bzl", "linux_tools")
 toolchain(name = "tools")
 
 http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
@@ -17,31 +17,13 @@ http_archive(
 deb_tools = use_repo_rule("//build:tools.bzl", "deb_tools")
 deb_tools(name = "deb_tools")
 
-http_archive(
-    name = "kubernetes_tests",
-    urls = ["https://dl.k8s.io/release/v1.34.1/kubernetes-test-linux-amd64.tar.gz"],
-    sha256 = "140b4046b44ca04ce7b46d3a6f1e24304509c171a83ebe965cc0bc77e3932538",
-    strip_prefix = "kubernetes/test/bin",
-    build_file_content = 'exports_files(["e2e.test"])',
-)
+artifacts = use_extension("//build:artifacts.bzl", "native_artifacts")
+use_repo(artifacts, "deb_jansson", "e2e_images", "kubectl", "kubernetes_tests")
 
 conformance_cases = use_repo_rule("//build:conformance.bzl", "conformance_cases")
 conformance_cases(name = "conformance_cases", runner = "@kubernetes_tests//:e2e.test", tools = "@tools//:result", expected = 424)
 
 http_file = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_file")
-# Link against Noble's versioned Jansson ABI (different from nixpkgs).
-http_file(
-    name = "deb_jansson",
-    urls = ["https://archive.ubuntu.com/ubuntu/pool/main/j/jansson/libjansson4_2.14-2build2_amd64.deb"],
-    sha256 = "0cf79113f5d193ce9af2be2ff4b2c3b30dd4e55a0b6c47f7d28f6c849ff3aa60",
-)
-
-http_file(
-    name = "kubectl",
-    urls = ["https://dl.k8s.io/release/v1.34.1/bin/linux/amd64/kubectl"],
-    sha256 = "7721f265e18709862655affba5343e85e1980639395d5754473dafaadcaa69e3",
-    executable = True,
-)
 
 nix_image = use_repo_rule("//build:tools.bzl", "nix_image")
 nix_image(name = "hello", src = "//images:hello.nix")
@@ -57,20 +39,6 @@ http_file(
 # Fetched only for the manual, isolated eBPF kernel integration test.
 network_vm = use_repo_rule("//build:tools.bzl", "network_vm")
 network_vm(name = "net_vm")
-
-# Linux amd64 manifests from test/utils/image/manifest.go in Kubernetes v1.34.1.
-oci_catalog = use_repo_rule("//build:oci.bzl", "oci_catalog")
-oci_catalog(
-    name = "e2e_images",
-    images = {
-        "e2e-test-images/agnhost:2.56": "30ffacb713aad721881f1c11a768df228bfad3dc366d268e82b02fc43511dfa4",
-        "e2e-test-images/busybox:1.37.0-1": "3d020796a9b403c8a1b6d6fff8ca58eb4c524e8bfad99d084538bbcbdb85bac9",
-        "e2e-test-images/httpd:2.4.38-4": "21e720a020bf8d492b5dd2fe0f31a5205021176f505ecf35b10177f8bfd68980",
-        "e2e-test-images/jessie-dnsutils:1.7": "f64f32aabd0d0eb2e8802bf5ab8508a649af07e26514ebb46253cde785055560",
-        "e2e-test-images/nginx:1.14-4": "c42b04e8cf71231fac5dbc833366f7ce2ae78ef8b9df4304fcb83edcd495f69f",
-        "pause:3.10.1": "e5b941ef8f71de54dc3a13398226c269ba217d06650a21bd3afcf9d890cf1f41",
-    },
-)
 
 # Generate wire descriptors against the same API release as e2e.test.
 http_file(
@@ -138,6 +106,7 @@ policy_fixtures = use_repo_rule("//tests/cilium:fixtures.bzl", "policy_fixtures"
 policy_fixtures(name = "cilium_fixtures")
 
 # Air-gapped Cilium benchmark. All image digests select linux/amd64.
+oci_catalog = use_repo_rule("//build:oci.bzl", "oci_catalog")
 oci_catalog(
     name = "cilium_images",
     registry = "quay.io",

@@ -19,4 +19,4 @@ UPDATE objects SET doc=json_set(doc,'$.status',json('{"phase":"Failed","reason":
 -- Record local capacity before installing the workload triggers. The
 -- bootstrap and controller schemas commit as a single transaction.
 INSERT OR IGNORE INTO objects VALUES
- ('nodes','','local','{"kind":"Node","apiVersion":"v1","metadata":{"name":"local","uid":"local","resourceVersion":"1","labels":{"kubernetes.io/hostname":"local","kubernetes.io/os":"linux","kubernetes.io/arch":"amd64"}},"status":{"conditions":[{"type":"Ready","status":"True"}],"addresses":[{"type":"InternalIP","address":"127.0.0.1"}],"nodeInfo":{"architecture":"amd64","operatingSystem":"linux","kubeletVersion":"v1.34.1-ir"}}}');
+ ('nodes','','local','{"kind":"Node","apiVersion":"v1","metadata":{"name":"local","uid":"local","resourceVersion":"1","labels":{"kubernetes.io/hostname":"local","kubernetes.io/os":"linux","kubernetes.io/arch":"@ARCH@"}},"status":{"conditions":[{"type":"Ready","status":"True"}],"addresses":[{"type":"InternalIP","address":"127.0.0.1"}],"nodeInfo":{"architecture":"@ARCH@","operatingSystem":"linux","kubeletVersion":"v1.34.1-ir"}}}');

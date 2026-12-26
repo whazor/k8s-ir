@@ -23,6 +23,7 @@ k8s_run(
     name = branch,
     parent = ":paused",
     process = "restore",
+    worker = True,
     data = ["worker.sh"],
     command = ["/bin/sh", "-ec", "echo " + branch + " > /checkpoint/branch"],
     tags = ["manual"],

@@ -6,11 +6,15 @@ Start a local cluster, inspect its node, and run a test against a separate, disp
 
 ## Prerequisites
 
-Use Linux on amd64 with Bazel 9.3.2 and Nix. Configure `<nixpkgs>` for the build. Containers need unprivileged user namespaces and mount support. The local development script uses `direnv`, `bgjob` and `localhttp`. You can run Bazel tests without those three tools.
+Use Linux on amd64 or arm64 with Bazel 9, LLVM 21 and Clang.
+Install the system libraries listed in the repository README.
+Containers require unprivileged user namespaces and OverlayFS.
+The local development script uses `direnv`, `bgjob` and `localhttp`.
+Bazel tests can run without those three tools.
+On NixOS, Bazel selects Nix automatically. Elsewhere, pass `--repo_env=K8S_IR_TOOLCHAIN=nix` to use Nix or leave it unset to use system tools.
 
 ```bash
-bazel --version
-nix-instantiate --find-file nixpkgs
+timeout 30m bazel build //:server //:kubectl
 ```
 
 ## Start a cluster
@@ -27,7 +31,7 @@ After your shell loads the environment, start the background job.
 ./dev/start
 ```
 
-The first launch builds the server and prepares the sample Nix image. The script writes the loopback address to `.direnv/kubeconfig`.
+The first launch builds the server and prepares the pinned image catalog. The script writes the loopback address to `.direnv/kubeconfig`.
 
 > Use a trusted machine. The development server accepts anonymous requests from anyone who can reach its port.
 
@@ -45,10 +49,10 @@ The readiness endpoint returns `ok`. The cluster has one node named `local`. See
 ## Run an isolated test
 
 ```bash
-bazel test //:runtime --test_output=all
+timeout 30m bazel test //:workloads --test_output=all
 ```
 
-This test prepares a Nix bundle, watches a Pod run to completion and verifies its output. It starts its own server and leaves your development cluster alone.
+This test builds a local image, runs Jobs and checks the Pod logs. It starts its own server and leaves your development cluster alone.
 
 ## Stop the server
 

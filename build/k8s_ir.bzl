@@ -15,6 +15,7 @@ def k8s_test(
         volumes = {},
         block_cow = False,
         snapshot = None,
+        local_images = [],
         nix_image = None,
         tls = False,
         users = [],
@@ -25,7 +26,7 @@ def k8s_test(
     """Run src against a fresh server or a private restore of parent.
 
     Fresh tests can select an OCI catalog (images and layers), a prepared
-    snapshot repository or a Nix image. Restored tests inherit image roots
+    snapshot repository, local Bazel images or a Nix image. Restored tests inherit image roots
     and PVCs from their k8s_checkpoint. The first user is active in KUBECONFIG.
     """
     if not src:
@@ -33,7 +34,7 @@ def k8s_test(
     if len(users) != len(depset(users).to_list()):
         fail("test identities must be unique")
     if parent != None:
-        if images or layers or snapshot or nix_image or volumes:
+        if images or layers or local_images or snapshot or nix_image or volumes:
             fail("With parent, declare images and volumes on k8s_checkpoint")
         if env or tls:
             fail("env and tls are only supported on fresh servers. Use users for authenticated restores")
@@ -54,15 +55,18 @@ def k8s_test(
 
     if bool(images) != bool(layers):
         fail("images and layers must be supplied together")
-    if len([v for v in [images, snapshot, nix_image] if v]) > 1:
+    if len([v for v in [images, snapshot, local_images, nix_image] if v]) > 1:
         fail("select only one image source")
-    if volumes and not (images or snapshot):
+    if volumes and not (images or snapshot or local_images):
         fail("restoring volumes requires an image catalog")
     inputs = [Label("//build:cluster.py"), Label("//:server"), Label("@kubectl//file"), src]
     settings = dict({"PATH": TEST_PATH}, **env)
     if images:
         inputs += [Label("//tools/oci:prepare.py"), images]
         data = data + [layers]
+    if local_images:
+        data = data + local_images
+        settings["K8S_IR_LOCAL_IMAGES"] = json.encode(["$(location %s)" % image for image in local_images])
     if snapshot:
         # Keep the layer digests and extractor in the action key. The server
         # only ever writes through the test's private OverlayFS mount.
@@ -174,6 +178,15 @@ def _volume_impl(ctx):
         args += ["empty", outputs[0].path]
     env = {"PATH": TEST_PATH}
     requirements = {"no-remote-exec": "1"}
+    if local_only:
+        # Keep process memory off remote executors and caches. The "local" tag
+        # forces standalone execution, so set the worker restrictions separately.
+        requirements = {"no-remote": "1"}
+        if ctx.attr.worker:
+            requirements["no-sandbox"] = "1"
+            env["K8S_IR_UNPACK"] = "always"
+        else:
+            requirements["local"] = "1"
     if ctx.attr.block_cow:
         inputs.append(ctx.executable._cow)
         env["K8S_IR_COW"] = ctx.executable._cow.path
@@ -182,8 +195,8 @@ def _volume_impl(ctx):
     arguments = args[1:]
     tools = []
     if ctx.attr.worker:
-        if local_only or not (ctx.file.src or ctx.attr.command):
-            fail("Persistent workers require a filesystem recipe without process snapshots")
+        if not (ctx.file.src or ctx.attr.command):
+            fail("Persistent workers require a recipe")
         # Keep the startup command constant. Each fixture and its declared
         # outputs travel in a separate WorkRequest.
         params = ctx.actions.args()
@@ -200,7 +213,7 @@ def _volume_impl(ctx):
         inputs = depset(inputs),
         outputs = outputs,
         env = env,
-        execution_requirements = {"local": "1", "no-remote": "1"} if local_only else requirements,
+        execution_requirements = requirements,
         mnemonic = "K8sFixture" if ctx.attr.worker else "K8sVolume",
         progress_message = "Building volume snapshot %{label}",
     )

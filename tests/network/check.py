@@ -103,6 +103,16 @@ with running_server(server, env) as (_, url):
     spec = {"selector": {"app": "blue"}, "ports": [{"port": 8000, "targetPort": "http"}]}
     svc = api(services, {"metadata":{"name":"web"}, "spec":spec})
     assert svc["spec"]["clusterIP"] == "10.43.0.2", svc
+    # A slot cannot be reused in either family until its Service disappears.
+    other = {"ports": [{"port": 8000}], "ipFamilies": ["IPv6"]}
+    v6 = api(services, {"metadata": {"name": "other"}, "spec": other})
+    assert v6["spec"]["clusterIP"] == "fd43::3", v6
+    v4 = {"ports": [{"port": 8000}], "clusterIP": "10.43.0.3"}
+    api(services, {"metadata": {"name": "duplicate"}, "spec": v4}, expected=(422,))
+    api(services + "/other", method="DELETE")
+    reused = api(services, {"metadata": {"name": "reused"}, "spec": {"ports": v4["ports"]}})
+    assert reused["spec"]["clusterIP"] == "10.43.0.3", reused
+    api(services + "/reused", method="DELETE")
     for invalid in [{"clusterIP":"10.43.0.2"}, {"clusterIP":"127.0.0.1"},
                     {"type": "ExternalName", "externalName": "-invalid.example"},
                     {"ports": ["invalid"]}, {"ports": [{"port": 80}, {"port": 81}]},
@@ -140,6 +150,13 @@ with running_server(server, env) as (_, url):
         bundle('test "$(busybox wget -T 2 -qO- http://web:8000/)" = green && test "$(busybox wget -T 2 -qO- http://web:8001/)" = green')
         pod("multi-" + str(index))
         completed("multi-" + str(index))
+    bundle("""
+        busybox nslookup -type=srv web.default.svc | busybox grep -F '100 8000 web.default.svc.cluster.local' &&
+        busybox nslookup -type=srv two.tcp.web.default.svc | busybox grep -F '100 8001 web.default.svc.cluster.local' &&
+        busybox nslookup -type=srv _one._tcp.web.default.svc | busybox grep -F '100 8000 web.default.svc.cluster.local'
+    """)
+    pod("service-ports")
+    completed("service-ports")
     api(services + "/web", method="DELETE")
     bundle('test "$(busybox wget -T 2 -qO- http://10.42.0.3:8081/)" = green && ! busybox wget -T 2 -qO- http://10.43.0.2:8000/')
     pod("last")

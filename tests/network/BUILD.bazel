@@ -1,12 +1,42 @@
+load("//build:gateway.bzl", "k8s_gateway")
+load("//build:ir.bzl", "ir_program")
+load("//build:state.bzl", "k8s_native_image")
 exports_files(["vm.sh"], visibility = ["//tests/cilium:__pkg__"])
 load("//build:k8s_ir.bzl", "k8s_ir_process_test")
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
-load("@tools//:paths.bzl", "BUSYBOX", "CRUN", "IP", "PYTHON", "TEST_PATH")
+load("@tools//:paths.bzl", "BPF", "BUSYBOX", "BUSYBOX_BIN", "CLANG", "CRUN", "EVENT", "EVENT_DEV", "IP", "OPENSSL", "PYTHON", "TEST_PATH", "YAML_PATH")
+
+genrule(
+    name = "relay_fixture",
+    srcs = ["relay.c"],
+    outs = ["relay_fixture.bc"],
+    cmd = CLANG + "/bin/clang -O1 -I" + EVENT_DEV + "/include -emit-llvm -c $< -o $@",
+    tags = ["no-remote"],
+)
+
+ir_program(name = "relay_checked", modules = [":relay_fixture", "//pkg/network:relay", "//pkg/linux:wrappers"])
+
+genrule(
+    name = "relay_executable",
+    srcs = [":relay_checked"],
+    outs = ["check_relay"],
+    cmd = CLANG + "/bin/clang -Wno-unused-command-line-argument $< -L" + EVENT + "/lib -Wl,-rpath," + EVENT + "/lib -levent -o $@",
+    executable = True,
+    tags = ["no-remote"],
+)
+
+sh_test(
+    name = "relay",
+    srcs = [":relay_executable"],
+    size = "small",
+    env = {"PATH": TEST_PATH},
+    tags = ["local"],
+)
 
 k8s_ir_process_test(
     name = "rootless",
     src = "check.py",
-    args = [BUSYBOX + "/bin/busybox", "rootless"],
+    args = [BUSYBOX_BIN, "rootless"],
 )
 
 sh_test(
@@ -14,8 +44,9 @@ sh_test(
     srcs = ["vm.sh"],
     args = ["$(location @net_vm//:vm.env)", "$(location //:server)", BUSYBOX + "/bin/busybox",
             PYTHON, IP + "/bin/ip", CRUN + "/bin/crun"],
-    data = ["//:server", "//build:cluster.py", "check.py", "@net_vm//:vm.env"],
-    env = {"PATH": TEST_PATH},
+    data = ["//:server", "//build:cluster.py", "//pkg/network:connect4", "branches.py", "check.py",
+            "token_check.py", "@net_vm//:vm.env"],
+    env = {"PATH": TEST_PATH, "K8S_IR_LIBBPF": BPF + "/lib/libbpf.so.1"},
     tags = ["manual", "local"],
     size = "medium",
 )
@@ -40,4 +71,53 @@ sh_test(
     env = {"PATH": TEST_PATH},
     tags = ["manual", "local"],
     size = "medium",
+)
+
+k8s_gateway(
+    name = "routes",
+    tags = ["manual"],
+    srcs = ["routes.yaml"],
+    listener = "envoy-gateway-system/dev-gateway/https-localhost",
+    version_header = "Example-Version",
+    upstream_tls = {
+        "default/secure:443": "web.default.svc",
+        "default/secure:444": "wrong.default.svc",
+    },
+)
+
+genrule(
+    name = "backend",
+    outs = ["openssl"],
+    cmd = "PATH=" + TEST_PATH + " cp " + OPENSSL + "/bin/openssl $@",
+    executable = True,
+    tags = ["manual", "no-remote"],
+)
+
+k8s_native_image(
+    name = "tls_image",
+    entrypoint = ":backend",
+    ref = "local/openssl",
+    tags = ["manual"],
+)
+
+k8s_ir_process_test(
+    name = "gateway",
+    tags = ["manual"],
+    src = "gateway_test.py",
+    args = [
+        OPENSSL + "/bin/openssl",
+        "$(location :routes)",
+        "$(location //tests/cluster-template:local_echo)",
+        "$(location :tls_image)",
+        "$(location routes.yaml)",
+    ],
+    data = [
+        ":routes",
+        ":tls_image",
+        "routes.yaml",
+        "//build:routes.py",
+        "//tests:client.py",
+        "//tests/cluster-template:local_echo",
+    ],
+    env = {"PYTHONPATH": "build:tests" + (":" + YAML_PATH if YAML_PATH else "")},
 )

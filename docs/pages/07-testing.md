@@ -8,12 +8,12 @@ Give each case a separate target, fresh cluster and independent cache entry. A f
 
 For tests that share a migrated database or a prepared API server, follow [Reusable Bazel fixtures](fixtures.html).
 
-Bazel discovers files ending in `_test.py` inside these packages.
+The API and catalog packages discover files ending in `_test.py`. The runtime package declares its fixtures explicitly.
 
 | Directory | Cluster setup |
 | --- | --- |
 | `tests/api` | Empty HTTP server |
-| `tests/runtime` | Prepared Nix hello image |
+| `tests/runtime` | BusyBox from a local layer or the Nix hello image |
 | `tests/catalog` | HTTPS and a shared OCI image snapshot |
 
 Add `tests/api/readiness_test.py` with this content.

@@ -1,0 +1,35 @@
+/dts-v1/;
+/ {
+    compatible = "linux,dummy-virt";
+    #address-cells = <2>;
+    #size-cells = <2>;
+    interrupt-parent = <&gic>;
+    chosen {
+        bootargs = "earlycon=pl011,mmio32,0x9000000 console=ttyAMA0 rdinit=/init nokaslr maxcpus=1 panic=-1 loglevel=4 random.trust_cpu=on hostname=branch";
+        linux,initrd-start = <0 0x4c000000>;
+        linux,initrd-end = <0 INITRDEND>;
+        stdout-path = "/uart@9000000";
+    };
+    memory@40000000 { device_type = "memory"; reg = <0 0x40000000 1 0x40000000>; };
+    cpus {
+        #address-cells = <1>;
+        #size-cells = <0>;
+        cpu@0 { compatible = "arm,arm-v8"; device_type = "cpu"; reg = <0>; enable-method = "psci"; };
+        cpu@1 { compatible = "arm,arm-v8"; device_type = "cpu"; reg = <1>; enable-method = "psci"; };
+        cpu@2 { compatible = "arm,arm-v8"; device_type = "cpu"; reg = <2>; enable-method = "psci"; };
+        cpu@3 { compatible = "arm,arm-v8"; device_type = "cpu"; reg = <3>; enable-method = "psci"; };
+    };
+    psci { compatible = "arm,psci-1.0","arm,psci-0.2"; method = "hvc"; };
+    timer { compatible = "arm,armv8-timer"; always-on; interrupts = <1 13 4>, <1 14 4>, <1 11 4>, <1 10 4>; };
+    gic: interrupt-controller@8000000 {
+        compatible = "arm,gic-v3"; #interrupt-cells = <3>; interrupt-controller;
+        #address-cells = <2>; #size-cells = <2>; ranges;
+        reg = <0 0x8000000 0 0x10000>,<0 0xa000000 0 0x80000>;
+    };
+    virtio_mmio@b000000 { compatible = "virtio,mmio"; reg = <0 0xb000000 0 0x1000>; interrupts = <0 2 4>; dma-coherent; };
+    clk: clock { compatible = "fixed-clock"; #clock-cells = <0>; clock-frequency = <24000000>; };
+    uart@9000000 {
+        compatible = "arm,pl011","arm,primecell"; reg = <0 0x9000000 0 0x1000>;
+        clocks = <&clk>, <&clk>; clock-names = "uartclk","apb_pclk"; interrupts = <0 1 4>;
+    };
+};

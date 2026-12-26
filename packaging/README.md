@@ -1,6 +1,7 @@
 # Debian package and APT repository
 
-The amd64 package targets Ubuntu 24.04. It installs `k8s-ir` and
+The native package targets Ubuntu 24.04 on amd64 and arm64.
+Build it on the target architecture. It installs `k8s-ir` and
 `k8s-ir-prepare`, without a background service. It uses distribution libraries,
 crun and iproute2. SQLite is compiled in because the server needs ordered
 JSON aggregates.

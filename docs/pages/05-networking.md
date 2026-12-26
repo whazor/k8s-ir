@@ -12,10 +12,10 @@ Choose a network mode at startup. Connected Pods run on a private bridge. The AP
 | `rootless` | Bridge and veth pairs | Round-robin proxy |
 | `ebpf` | Bridge and veth pairs | Kernel socket hooks |
 
-The default is `isolated`. For a fresh connected development cluster, stop any previous instance and run the following command.
+The server defaults to `isolated`. The development script selects `rootless` unless you override it.
 
 ```bash
-K8S_IR_NETWORK=rootless ./dev/start
+./dev/start
 ```
 
 Both connected modes need Linux bridge and veth support. The server creates links and routes inside private namespaces.
@@ -43,6 +43,14 @@ Look up `echo` with A or AAAA, or query `_datagram._udp.echo` for its SRV record
 
 A Service selects Pods by label in its namespace. It can expose up to eight TCP or UDP ports with numeric or named targets. Each port supports 64 backends. Headless Services have DNS records for their ready Pods. The catalog routes to ready backends unless the Service publishes unready addresses.
 
+## Local HTTPS gateway
+
+Use [k8s_gateway](bazel-rules.html#k8s_gateway) to compile selected HTTPRoutes for one loopback HTTPS listener. Start the server in rootless mode with the [gateway settings](configuration.html#https-gateway). The second line of stdout gives the listener URL. Use the same hostname for TLS and the HTTP Host header.
+
+The gateway tries exact paths first, then the longest matching prefix at a path boundary. Each request resolves the selected Service’s current IPv4 address, even when IPv6 is primary. A missing Service returns 503. A failed upstream TLS check returns 502.
+
+Run `bazel test //tests/network:gateway` to try both HTTP and HTTPS backends with temporary certificates. Use trusted routes only. This local HTTP/1.1 proxy buffers up to 1 MiB per request and 16 MiB per response. Streaming, upgrades and gRPC are unsupported.
+
 ## Test routing
 
 ```bash
@@ -57,4 +65,4 @@ For the full [Immich test](immich.html), run `bazel test //tests/immich:ebpf_vm`
 
 ## Limits
 
-Connected Pods can communicate directly by default. In eBPF mode, [Kubernetes NetworkPolicy and Cilium policies](policies.html) can restrict traffic. IPv6 covers internal Pod and Service traffic. The API, resolver and configured external TCP destinations use IPv4. Host ingress and SCTP are unavailable. Use trusted test workloads only.
+Connected Pods can communicate directly by default. In eBPF mode, [Kubernetes NetworkPolicy and Cilium policies](policies.html) can restrict traffic. IPv6 covers internal Pod and Service traffic. The API, resolver and configured external TCP destinations use IPv4. External ingress and SCTP are unavailable. Use trusted test workloads only.

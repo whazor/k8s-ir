@@ -1,6 +1,7 @@
 #pragma once
 #define _GNU_SOURCE
 #include <sched.h>
+#include <ctype.h>
 #include <bpf/libbpf.h>
 #include <bpf/bpf.h>
 #include <event2/listener.h>

@@ -1,5 +1,5 @@
-load("//build:state.bzl", "k8s_test")
-load("@tools//:paths.bzl", "BUSYBOX", "GIT", "PYTHON", "TEST_PATH")
+load("//build:state.bzl", "k8s_local_image", "k8s_test")
+load("@tools//:paths.bzl", "ARCH", "BUSYBOX_BIN", "GIT", "PYTHON", "TEST_PATH")
 
 package(default_visibility = ["//tests:__pkg__"])
 
@@ -9,11 +9,34 @@ genrule(
     name = "echo_image",
     srcs = ["image.py"],
     outs = ["images.json", "config.json", "busybox.tar"],
-    cmd = PYTHON + "/bin/python3 $< " + BUSYBOX + "/bin/busybox $(RULEDIR)",
+    cmd = PYTHON + "/bin/python3 $< " + BUSYBOX_BIN + " $(RULEDIR) " + ARCH,
     tags = ["no-remote-exec"],
+    visibility = ["//tests:__pkg__", "//tests/runtime:__pkg__"],
 )
 
-filegroup(name = "layers", srcs = ["config.json", "busybox.tar"])
+# Exercise the compressed blobs that rules_img produces for local builds.
+genrule(
+    name = "compressed",
+    srcs = ["busybox.tar"],
+    outs = ["busybox.tar.zst"],
+    cmd = "PATH=" + TEST_PATH + " zstd -qc < $< > $@",
+    tags = ["manual", "no-remote-exec"],
+)
+
+k8s_local_image(
+    name = "local_echo",
+    ref = "local/echo:busybox",
+    config = "config.json",
+    layers = ["busybox.tar.zst"],
+    tags = ["manual"],
+    visibility = ["//tests/network:__pkg__", "//tests/runtime:__pkg__"],
+)
+
+filegroup(
+    name = "layers",
+    srcs = ["config.json", "busybox.tar"],
+    visibility = ["//tests:__pkg__", "//tests/runtime:__pkg__"],
+)
 
 k8s_test(
     name = "flux",

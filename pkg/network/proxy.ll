@@ -1,6 +1,8 @@
 ; User-space fallback. A connection owns two bufferevents. Their callbacks
 ; share an EOF bitmask and stop reading while the other output is full.
 
+@nodelay = private constant i32 1
+
 declare void @llvm.memset.p0.i64(ptr, i8, i64, i1 immarg)
 
 define void @network_address(ptr %sa, i64 %size, i32 %ip, i32 %port) {
@@ -98,6 +100,12 @@ drop:
 }
 
 define internal void @arm(ptr %bev, ptr %pair) {
+  ; Both sockets exist after bufferevent_socket_connect. Forward split
+  ; writes without waiting for the peer's delayed ACK on either leg.
+  %fd = call i32 @c_bufferevent_getfd(ptr %bev)
+  %tcp = call i32 @c_IPPROTO_TCP()
+  %option = call i32 @c_TCP_NODELAY()
+  call i32 @c_setsockopt(i32 %fd, i32 %tcp, i32 %option, ptr @nodelay, i32 4)
   %r = call i32 @c_EV_READ()
   %read = trunc i32 %r to i16
   call void @c_bufferevent_setwatermark(ptr %bev, i16 %read, i64 0, i64 65536)

@@ -22,17 +22,8 @@ check:
   %missing = or i1 %no_c, %no_k
   br i1 %missing, label %fail, label %context
 context:
-  %method = call ptr @c_TLS_server_method()
-  %ctx = call ptr @c_SSL_CTX_new(ptr %method)
-  %null = icmp eq ptr %ctx, null
-  br i1 %null, label %fail, label %load
-load:
-  %c = call i32 @c_SSL_CTX_use_certificate_file(ptr %ctx, ptr %cert, i32 1)
-  %k = call i32 @c_SSL_CTX_use_PrivateKey_file(ptr %ctx, ptr %key, i32 1)
-  %match = call i32 @c_SSL_CTX_check_private_key(ptr %ctx)
-  %pair = and i32 %c, %k
-  %good = and i32 %pair, %match
-  %valid = icmp eq i32 %good, 1
+  %ctx = call ptr @server_context(ptr %http, ptr %cert, ptr %key)
+  %valid = icmp ne ptr %ctx, null
   br i1 %valid, label %publish, label %fail
 publish:
   ; Serialize only the public certificate even for a combined PEM file.
@@ -60,8 +51,28 @@ install:
   %done = icmp eq i32 %row, 101
   br i1 %done, label %enable, label %fail
 enable:
-  call void @c_evhttp_set_bevcb(ptr %http, ptr @accept_tls, ptr %ctx)
   ret i32 1
 fail:
   ret i32 -1
+}
+
+define ptr @server_context(ptr %http, ptr %cert, ptr %key) {
+context:
+  %method = call ptr @c_TLS_server_method()
+  %ctx = call ptr @c_SSL_CTX_new(ptr %method)
+  %null = icmp eq ptr %ctx, null
+  br i1 %null, label %fail, label %load
+load:
+  %c = call i32 @c_SSL_CTX_use_certificate_chain_file(ptr %ctx, ptr %cert)
+  %k = call i32 @c_SSL_CTX_use_PrivateKey_file(ptr %ctx, ptr %key, i32 1)
+  %match = call i32 @c_SSL_CTX_check_private_key(ptr %ctx)
+  %pair = and i32 %c, %k
+  %good = and i32 %pair, %match
+  %valid = icmp eq i32 %good, 1
+  br i1 %valid, label %ready, label %fail
+ready:
+  call void @c_evhttp_set_bevcb(ptr %http, ptr @accept_tls, ptr %ctx)
+  ret ptr %ctx
+fail:
+  ret ptr null
 }

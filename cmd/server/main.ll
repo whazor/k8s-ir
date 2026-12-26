@@ -43,6 +43,8 @@ declare i1 @runtime(ptr, ptr, i1)
 declare i1 @register_controllers(ptr)
 declare i1 @deadlines(ptr, ptr)
 declare i1 @admission_init(ptr)
+declare i1 @gateway_start(ptr)
+declare void @gateway_announce()
 declare i1 @network_start()
 declare i1 @auth_enabled()
 @network_mode = external global i32
@@ -297,6 +299,9 @@ serve:
   %bound = icmp ne ptr %socket, null
   br i1 %bound, label %network, label %fail
 network:
+  %gateway = call i1 @gateway_start(ptr %base)
+  br i1 %gateway, label %start_cluster, label %fail
+start_cluster:
   %started = call i1 @network_start()
   br i1 %started, label %sync, label %fail
 sync:
@@ -333,6 +338,7 @@ run:
   %encrypted = icmp eq i32 %tls, 1
   %format = select i1 %encrypted, ptr @secure, ptr @address
   call i32 @c_printf(ptr %format, i32 %number)
+  call void @gateway_announce()
   call i32 @c_fflush(ptr null)
   %option = call ptr @c_getenv(ptr @checkpoint_env)
   %enabled = icmp ne ptr %option, null

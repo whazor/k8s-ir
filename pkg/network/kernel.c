@@ -34,7 +34,7 @@ __attribute__((always_inline)) void set_peer(struct bpf_sock_addr *ctx, __u32 ip
 char bpf_license[] SEC("license") = "GPL";
 
 #include <bpf/bpf_endian.h>
-#include "pkg/policy/wire.h"
+#include "../policy/wire.h"
 
 #define TABLE(name, kind, n, key_t, value_t)                                                                 \
     struct {                                                                                                 \
@@ -135,6 +135,14 @@ static __always_inline int reply_path(struct bpf_sock_addr *ctx, __u32 ip, int v
 static __always_inline int redirect(struct bpf_sock_addr *ctx, int v6) {
     __u32 ip = v6 ? compact6(ctx) : bpf_ntohl(ctx->user_ip4);
     int udp = ctx->protocol == 17;
+    // Dual-stack TCP clients can reach an IPv4 Service through connect6.
+    // Keep mapped addresses denied under policy, as for other non-Pod IPv6 addresses.
+    int mapped = v6 && ctx->protocol == 6 && !ctx->user_ip6[0] && !ctx->user_ip6[1] &&
+                 ctx->user_ip6[2] == bpf_htonl(0xffff);
+    if (mapped) {
+        if (enabled()) return 0;
+        ip = bpf_ntohl(ctx->user_ip6[3]);
+    }
     if (!ip && v6) {
         // Only ::1 is local. In particular do not admit IPv4-mapped
         // addresses through a second, unchecked path under enforcement.
@@ -148,7 +156,7 @@ static __always_inline int redirect(struct bpf_sock_addr *ctx, int v6) {
         bpf_map_delete_elem(&reverse_udp, &peer);
     }
     if ((ip & 0xffffff00) == SERVICE_NET && ip != KUBE_API && (udp || ctx->protocol == 6)) {
-        struct key key = {bpf_htonl(ip), ctx->user_port | (udp ? UDP_FLAG : 0) | (v6 ? V6_FLAG : 0)};
+        struct key key = {bpf_htonl(ip), ctx->user_port | (udp ? UDP_FLAG : 0) | (v6 && !mapped ? V6_FLAG : 0)};
         struct pool *pool = bpf_map_lookup_elem(&services, &key);
         if (!pool || !pool->size) return 0;
         __u64 cookie = bpf_get_socket_cookie(ctx);
@@ -160,11 +168,15 @@ static __always_inline int redirect(struct bpf_sock_addr *ctx, int v6) {
             struct key vip = {key.ip, ctx->user_port};
             if (bpf_map_update_elem(&reverse_udp, &peer, &vip, BPF_ANY)) return 0;
         }
-        if (v6) set6(ctx, 0xfd420000, ip, port);
+        if (mapped) {
+            ctx->user_ip6[3] = backend;
+            ctx->user_port = port;
+        } else if (v6) set6(ctx, 0xfd420000, ip, port);
         else set_peer(ctx, backend, port);
     }
     int mode = enabled();
     if (!mode) return 1;
+    if (mapped) return 0;
     if (mode == ACTIVE && udp && reply_path(ctx, ip, v6, 0)) return 1;
     if (!v6) return enforce(ctx);
     if (mode != ACTIVE || (ip & 0xffffff00) != POD_NET || ip <= BRIDGE) return 0;

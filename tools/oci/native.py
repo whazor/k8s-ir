@@ -1,4 +1,4 @@
-"""Package a trusted Nix-linked Bazel executable as a local Pod image."""
+"""Package a trusted Linux Bazel executable as a local Pod image."""
 import hashlib
 import json
 from pathlib import Path
@@ -16,12 +16,16 @@ def build(store, ref, ldd, binary, assets):
         raise ValueError(f"asset would overwrite {executable}")
     files[executable] = binary
 
-    # Include the ELF interpreter and resolved libraries at their Nix paths.
-    for line in subprocess.check_output([ldd, binary], text=True).splitlines():
-        if "not found" in line:
-            raise ValueError(line)
+    # Preserve the loader path, even when it is a symlink on the host.
+    result = subprocess.run([ldd, binary], text=True, capture_output=True)
+    output = result.stdout + result.stderr
+    if "not found" in output or "Error loading" in output:
+        raise ValueError(output)
+    if result.returncode and "not a dynamic executable" not in output and "Not a valid dynamic program" not in output:
+        raise ValueError(output)
+    for line in result.stdout.splitlines():
         for word in line.split():
-            if word.startswith("/nix/store/"):
+            if word.startswith("/") and Path(word).is_file():
                 files[word] = Path(word)
 
     digest = hashlib.sha256()

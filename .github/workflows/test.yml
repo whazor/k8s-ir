@@ -36,8 +36,9 @@ jobs:
           original=$(sysctl -n kernel.apparmor_restrict_unprivileged_userns)
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           trap 'sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns="$original"' EXIT
-          bazel test --jobs=2 --test_output=errors --define DEB_VERSION="$version" \
+          bazel test --repo_env=K8S_IR_TOOLCHAIN=nix --jobs=2 --test_output=errors --define DEB_VERSION="$version" \
             //:smoke //:access //tests/api:controller_api //:workloads //tests/network:rootless \
+            //tests/network:gateway //tests/network:relay //tests/runtime:local_image \
             //tests/network:catalog_root //:gitops //packaging:apt
           bash packaging/action.sh "$RUNNER_TEMP/release"
           echo "path=$RUNNER_TEMP/release/k8s-ir_${version}_amd64.tar.gz" >> "$GITHUB_OUTPUT"

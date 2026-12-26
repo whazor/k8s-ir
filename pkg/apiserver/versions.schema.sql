@@ -75,11 +75,11 @@ CREATE TEMP VIEW aggregated_documents AS
     'singularResource',coalesce((SELECT o.doc->>'$.spec.names.singular' FROM objects o
       WHERE o.resource='customresourcedefinitions' AND o.name=r.name||'.'||g),lower(r.doc->>'$.kind')),
     'verbs',json(r.doc->'$.verbs'),
-    'subresources',(SELECT json_group_array(json_object(
+    'subresources',json((SELECT json_group_array(json_object(
       'subresource',substr(a.name,instr(a.name,'/')+1),
       'responseKind',json_object('group',g,'version',v,'kind',a.doc->>'$.kind'),
       'verbs',json(a.doc->'$.verbs')) ORDER BY a.name)
-      FROM entries a WHERE a.gv=r.gv AND substr(a.name,1,instr(a.name,'/')-1)=r.name)
+      FROM entries a WHERE a.gv=r.gv AND substr(a.name,1,instr(a.name,'/')-1)=r.name))
    ) ORDER BY r.name) AS resources FROM resources r GROUP BY g,v
  ), api_groups AS (
   SELECT g,json_object('metadata',json_object('name',g),

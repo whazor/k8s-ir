@@ -1,0 +1,38 @@
+#!/bin/busybox sh
+set -eu
+export PATH=/bin:/sbin:/usr/bin
+/bin/busybox --install -s /bin
+mount -t proc proc /proc
+mount -t sysfs sys /sys
+mount -t devtmpfs dev /dev
+mount -t ext4 -o noatime /dev/vda /root
+echo "Linux $(uname -r) $(cat /sys/class/block/vda/size) sectors"
+if [ -e /pack ]; then
+    cd /root
+    dd if=/dev/vda bs=1M skip=4096 | tar -xf -
+    mkdir -p dev proc sys tmp run bin etc root var/tmp
+    chmod 1777 tmp var/tmp
+    cp /bin/busybox bin/
+    ln -s python3.12 usr/bin/python3
+    echo 'root:x:0:0:root:/root:/bin/sh' > etc/passwd
+    echo 'worker:x:501:501:worker:/home/worker:/bin/sh' >> etc/passwd
+    echo 'root:x:0:' > etc/group
+    echo 'worker:x:501:' >> etc/group
+    echo '127.0.0.1 localhost branch' > etc/hosts
+    touch etc/resolv.conf
+    cd /
+    umount /root
+    exec devmem 0x10000000 32
+fi
+for module in llc stp bridge veth overlay; do insmod "/$module.ko"; done
+hostname branch
+ip link set lo up
+mount -t cgroup2 none /sys/fs/cgroup
+mkdir -p /dev/pts /dev/shm
+mount -t devpts devpts /dev/pts
+mount -t tmpfs tmpfs /dev/shm
+date -s "@$(( $(devmem 0x1000000c 32) ))"
+cp -r /payload /root/
+chroot /root /bin/busybox --install -s /bin
+for path in sys dev proc; do mount --move "/$path" "/root/$path"; done
+exec switch_root /root /usr/bin/python3 -u /payload/guest.py

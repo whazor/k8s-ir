@@ -3,6 +3,7 @@ from contextlib import contextmanager, ExitStack
 import json
 import os
 from pathlib import Path
+import re
 import secrets
 import ssl
 import subprocess
@@ -28,7 +29,7 @@ def running_server(server, env, stderr=None):
                 proc.kill()
 
 
-def restore_images(snapshot, store):
+def restore_images(snapshot, store, *additional):
     # mount_root in pkg/runtime/rootfs.ll already supplies a private OverlayFS
     # upper per container. Share only the image lowerdirs. Keep the writable
     # cluster state, scratch and newly provisioned PVCs on the test filesystem.
@@ -36,15 +37,23 @@ def restore_images(snapshot, store):
     store.mkdir(mode=0o700)
     (store / "scratch").mkdir(mode=0o700)
     (store / "resolv.conf").write_bytes((base / "resolv.conf").read_bytes())
-    images = json.loads(snapshot.read_text())
-    for image in images.values():
-        digest = image["digest"].removeprefix("sha256:")
-        (store / digest).symlink_to(base / digest)
-        spec = image["spec"]
-        spec["root"]["path"] = str(store / spec["root"]["path"])
-        for mount in spec["mounts"]:
-            if mount["type"] == "bind":
-                mount["source"] = str(store / mount["source"])
+    images = {}
+    for catalog in (snapshot, *additional):
+        base = catalog.resolve().parent
+        for ref, image in json.loads(catalog.read_text()).items():
+            if ref in images:
+                raise ValueError(f"duplicate image reference {ref}")
+            images[ref] = image
+            digest = image["digest"].removeprefix("sha256:")
+            if not re.fullmatch("[0-9a-f]{64}", digest) or not (base / digest).is_dir():
+                raise ValueError(f"invalid or missing image root for {ref}")
+            if not (store / digest).is_symlink():
+                (store / digest).symlink_to(base / digest)
+            spec = image["spec"]
+            spec["root"]["path"] = str(store / spec["root"]["path"])
+            for mount in spec["mounts"]:
+                if mount["type"] == "bind":
+                    mount["source"] = str(store / mount["source"])
     (store / "catalog.json").write_text(json.dumps(images))
 
 
@@ -85,9 +94,13 @@ def run(stack, volume_parents=None):
                KUBECTL=str(Path(kubectl).absolute()), NO_PROXY="127.0.0.1,localhost")
     cluster = dict(env)
     snapshot = env.get("K8S_IR_SNAPSHOT")
-    if snapshot or catalog:
+    local = json.loads(env.get("K8S_IR_LOCAL_IMAGES", "[]"))
+    if snapshot or catalog or local:
         store = tmp / "images"
-        if snapshot:
+        if local:
+            first, *others = [Path(path) / "catalog.json" for path in local]
+            restore_images(first, store, *others)
+        elif snapshot:
             restore_images(Path(snapshot), store)
         else:
             prepare, index = catalog
@@ -124,4 +137,8 @@ def run(stack, volume_parents=None):
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    if sys.argv[1:2] == ["--restore"]:
+        output, first, *others = map(Path, sys.argv[2:])
+        restore_images(first / "catalog.json", output.absolute(), *(p / "catalog.json" for p in others))
+    else:
+        sys.exit(main())

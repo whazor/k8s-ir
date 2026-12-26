@@ -16,6 +16,11 @@ def smoke(url, api):
         return subprocess.check_output([kubectl, "--server", url, *args], text=True)
 
     assert "local" in cli("get", "nodes", "-o", "name")
+    arch = {"aarch64": "arm64", "x86_64": "amd64"}[os.uname().machine]
+    node = api("/api/v1/nodes/local")
+    assert node["metadata"]["labels"]["kubernetes.io/arch"] == arch
+    assert node["status"]["nodeInfo"]["architecture"] == arch
+    assert api("/version")["platform"] == f"linux/{arch}"
     assert "namespace/default" in cli("get", "ns", "-o", "name")
     cli("create", "configmap", "shell-check", "--from-literal=value=hello")
     assert cli("get", "cm", "shell-check", "-o", "jsonpath={.data.value}") == "hello"

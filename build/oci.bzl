@@ -1,4 +1,4 @@
-"""Fetch pinned Linux amd64 images for Kubernetes tests and offline benchmarks."""
+"""Fetch pinned Linux images for Kubernetes tests and offline benchmarks."""
 
 def _catalog(ctx):
     images = {}

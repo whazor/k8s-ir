@@ -1,4 +1,4 @@
-"""Compile the headers with the same Clang and Nix sysroot used by LibTooling."""
+"""Compile the headers with the same Clang and sysroot used by LibTooling."""
 load("@tools//:paths.bzl", "BPF", "CLANG", "EVENT_DEV", "SQLITE_DEV", "SSL_DEV", "JANSSON_DEV")
 
 def bindings(name, header, imports, includes = []):

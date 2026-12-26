@@ -11,13 +11,13 @@ def emit(name, data):
     print(f'@{name} = constant [{len(data) + 1} x i8] c"{literal}\\00"')
 
 
-def sources(paths):
+def sources(paths, arch):
     groups = {}
     for path in paths:
         name = path.stem.split(".")[-1]
         if not re.fullmatch("[a-z_][a-z_0-9]*", name):
             raise ValueError(f"invalid SQL symbol in {path}")
-        groups.setdefault(name, []).append(path.read_bytes())
+        groups.setdefault(name, []).append(path.read_bytes().replace(b"@ARCH@", arch.encode()))
     groups["schema"].append(b"COMMIT;")
     # Omit mutation-only sections from GET requests.
     read = []
@@ -89,5 +89,5 @@ next_{name}:""")
 
 
 if __name__ == "__main__":
-    statements, scripts = (set(arg.split(",")) - {""} for arg in sys.argv[1:3])
-    generate(sources(map(Path, sys.argv[3:])), statements, scripts)
+    statements, scripts = (set(arg.split(",")) - {""} for arg in sys.argv[2:4])
+    generate(sources(map(Path, sys.argv[4:]), sys.argv[1]), statements, scripts)

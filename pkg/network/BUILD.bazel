@@ -5,10 +5,17 @@ package(default_visibility = ["//:__pkg__"])
 
 ir_package(exclude = ["connect4.ll"])
 
+alias(
+    name = "relay",
+    actual = ":proxy",
+    visibility = ["//tests/network:__pkg__"],
+)
+
 genrule(
     name = "connect4",
     srcs = ["kernel.c", "connect4.ll", "//pkg/policy:wire.h"],
     outs = ["connect4.bpf.o"],
+    visibility = ["//:__pkg__", "//tests/network:__pkg__"],
     cmd = """
         {cc}/bin/clang -O2 -g -fdebug-compilation-dir=. -target bpfel -I. -I{uapi}/include -I{bpf}/include -emit-llvm -c $(location kernel.c) -o $@.bc
         {llvm}/bin/llvm-link $@.bc $(location connect4.ll) -o $@.linked

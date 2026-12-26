@@ -2,7 +2,16 @@ Guides | box
 
 # Running Pods
 
-Use the sample Nix image to run a single command, or switch to the OCI catalog for multiple containers and image-specific arguments.
+The [development cluster](quickstart.html) starts with an offline OCI catalog. To run a one-shot Pod there, use the pinned BusyBox image.
+
+```bash
+kubectl run hello --restart=Never --image=registry.k8s.io/e2e-test-images/busybox:1.37.0-1 --command -- /bin/busybox echo hello
+kubectl wait --for=jsonpath='{.status.phase}'=Succeeded pod/hello --timeout=30s
+kubectl logs hello
+kubectl delete pod hello
+```
+
+For a separate cluster, choose a Nix bundle, the [OCI catalog](#use-the-oci-catalog) or a [local Bazel image](bazel-rules.html#k8s_local_image).
 
 ## Prepare a Nix image
 

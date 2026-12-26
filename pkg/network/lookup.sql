@@ -13,6 +13,13 @@ WITH source AS (
    coalesce(m.hostname,'10-42-0-'||m.slot) AS hostname
  FROM names s JOIN service_members m ON s.name=m.service AND s.ns=m.ns
  WHERE s.ip='None' AND (m.ready OR m.publish_unready)
+), srv(name,ns,short,label,proto,destination,port) AS (
+ SELECT s.name,s.ns,s.short,p.value->>'$.name',lower(coalesce(p.value->>'$.protocol','TCP')),
+   s.short||'.svc.cluster.local',p.value->>'$.port'
+ FROM names s,json_each(s.ports) p WHERE s.id IS NOT NULL AND ?3=33
+ UNION ALL
+ SELECT name,ns,short,port_name,lower(protocol),hostname||'.'||short||'.svc.cluster.local',target
+ FROM headless WHERE target IS NOT NULL AND ?3=33
 ), records(name,ns,short,type,address,target,port) AS (
  SELECT name,ns,short,iif(f.value='IPv6',28,1),170590208+n.id,NULL,NULL FROM names n,json_each(n.families) f WHERE n.id IS NOT NULL
  UNION ALL
@@ -25,13 +32,12 @@ WITH source AS (
  SELECT NULL,NULL,id||'.0.43.10.in-addr.arpa',12,NULL,short||'.svc.cluster.local',NULL
  FROM names WHERE id IS NOT NULL AND ?3=12 AND EXISTS(SELECT 1 FROM json_each(families) WHERE value='IPv4')
  UNION ALL
- SELECT '_'||(p.value->>'$.name')||'._'||lower(coalesce(p.value->>'$.protocol','TCP'))||'.'||s.name,s.ns,
-   '_'||(p.value->>'$.name')||'._'||lower(coalesce(p.value->>'$.protocol','TCP'))||'.'||s.short,33,NULL,s.short||'.svc.cluster.local',p.value->>'$.port'
- FROM names s,json_each(s.ports) p WHERE s.id IS NOT NULL AND p.value->>'$.name'<>'' AND ?3=33
+ -- CoreDNS accepts bare service names and named ports with or without underscores.
+ SELECT name,ns,short,33,NULL,destination,port FROM srv
  UNION ALL
- SELECT '_'||port_name||'._'||lower(protocol)||'.'||name,ns,'_'||port_name||'._'||lower(protocol)||'.'||short,33,NULL,
-   hostname||'.'||short||'.svc.cluster.local',target
- FROM headless WHERE port_name<>'' AND target IS NOT NULL AND ?3=33
+ SELECT prefix||name,ns,prefix||short,33,NULL,destination,port
+ FROM (SELECT *,marker||label||'.'||marker||proto||'.' AS prefix
+       FROM srv CROSS JOIN (SELECT '_' AS marker UNION ALL SELECT '') WHERE label<>'')
 )
 SELECT * FROM (SELECT DISTINCT address,type,target,port FROM records
  WHERE lower(?1) IN (short,short||'.svc',short||'.svc.cluster.local')

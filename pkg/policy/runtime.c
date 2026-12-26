@@ -1,4 +1,7 @@
 #include "policy.h"
+#ifndef SO_NETNS_COOKIE
+#include <asm/socket.h>
+#endif
 #include <bpf/bpf.h>
 #include <bpf/libbpf.h>
 #include <unistd.h>

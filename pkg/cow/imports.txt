@@ -47,7 +47,8 @@ chown
 mkdir
 unlink
 rmdir
-renameat2
+syscall
+constant SYS_renameat2
 link
 utimensat
 opendir

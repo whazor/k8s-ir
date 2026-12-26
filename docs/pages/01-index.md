@@ -14,7 +14,7 @@ From the repository root, run the smoke test. Bazel builds the server, starts a 
 bazel test //:smoke
 ```
 
-You’ll need Linux, Bazel and Nix. The [quickstart](quickstart.html) covers prerequisites and shows how to start a cluster you can inspect with `kubectl`.
+Use Bazel on Linux amd64 or arm64 with the system or Nix toolchain. The [quickstart](quickstart.html) covers prerequisites and shows how to start a cluster you can inspect with `kubectl`.
 
 ## How it works
 
