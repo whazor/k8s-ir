@@ -1,19 +1,20 @@
 # Immich on k8s-ir
 
-Run `bazel test //:immich --nocache_test_results --test_output=all` on a
-Linux amd64 host with rootless workload support. Bazel stages about 1.1 GB of
+Build the [BPF token helper](../../dev/bpf-token/README.md) on a trusted disposable runner before running native workload tests.
+
+Run `bazel test --run_under="$PWD/dev/bpf-token/run" //:immich --nocache_test_results --test_output=all` on a
+Linux amd64 host with BPF token support. Bazel stages about 1.1 GB of
 compressed images and expands them once in `@immich_images`. Each container
 gets a private OverlayFS layer over its image. Every fresh cluster starts
 with empty claims, so the test still runs the database migration. Omit
 `--nocache_test_results` to reuse a passing result as well.
 
 To verify offline execution, stage once with network access and then run
-with just loopback in a fresh network namespace, using the same Bazel output base.
+with repository fetching disabled, using the same Bazel output base.
 
 ```sh
 bazel build --config=local --jobs=2 //tests/immich:immich_stack
-unshare -Urn bash -ec 'ip link set lo up
-  bazel --batch test --config=local --jobs=2 --nofetch --nocache_test_results --test_output=all //:immich'
+bazel test --run_under="$PWD/dev/bpf-token/run" --config=local --jobs=2 --nofetch --nocache_test_results //:immich
 ```
 
 [The test](immich_test.py) seeds two namespaces and disposable Secrets.
@@ -25,20 +26,20 @@ generated PNG. After deleting the PostgreSQL Pod it waits for a new Ready
 UID, signs in again and compares the original bytes. It repeats that check
 after replacing the Immich server Pod. Credentials are generated per run.
 
-## Compare Service routing
+## Measure Service routing
 
-On Linux amd64 with access to `/dev/kvm`, run either manual target or both.
+On Linux amd64 with access to `/dev/kvm`, run the manual eBPF target.
 
 ```sh
 bazel test --jobs=1 --nocache_test_results --test_output=all \
-  //tests/immich:ebpf_vm //tests/immich:rootless_vm
+  //tests/immich:ebpf_vm
 ```
 
-Each test boots a two-vCPU, 8 GiB guest with a private copy-on-write layer
+The test boots a two-vCPU, 8 GiB guest with a private copy-on-write layer
 over the same cached disk. QEMU exposes no host network or shared directories.
-Only the eBPF guest attaches the connect hook to its own cgroup. The test
+The guest attaches the connect hook to its own cgroup. The test
 checks the actual TCP peer against the Ready Pod IP after each replacement.
-Both guests report process memory, CPU over 30 seconds without downloads and
+The guest reports process memory, CPU over 30 seconds without downloads and
 three batches of 1,000 verified downloads. See the [benchmark notes](../../docs/pages/11-benchmarks.md).
 
 ## Fixture choices

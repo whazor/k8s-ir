@@ -110,7 +110,7 @@ def run(stack, volume_parents=None):
             from volume import restore
             restore(stack, store, json.loads(seeds), volume_parents)
         env["K8S_IR_IMAGES"] = str(store)
-        cluster.update(K8S_IR_IMAGES=str(store), K8S_IR_NETWORK="ebpf")
+        cluster["K8S_IR_IMAGES"] = str(store)
     log = None
     if image := env.get("K8S_IR_NIX_IMAGE"):
         bundle = tmp / "bundle"

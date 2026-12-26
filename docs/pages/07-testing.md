@@ -4,6 +4,17 @@ Testing | test
 
 Give each case a separate target, fresh cluster and independent cache entry. A failed test can be rerun by its label.
 
+## Run workload tests
+
+API-only tests and disposable guest tests need no host BPF delegation. For native Pod tests, follow [BPF token setup](networking.html#delegate-pod-networking) on a trusted disposable runner. Add these entries to your personal Bazel configuration, replacing the example path with the absolute checkout path.
+
+```text
+test:pods --run_under=/path/to/k8s-ir/dev/bpf-token/run
+build:pods --define=K8S_IR_BPF_LAUNCHER=/path/to/k8s-ir/dev/bpf-token/run
+```
+
+Use `--config=pods` when testing workloads. The first option wraps the test. The second wraps volume recipes that run Pods during the build.
+
 ## Choose a fixture
 
 For tests that share a migrated database or a prepared API server, follow [Reusable Bazel fixtures](fixtures.html).
@@ -63,7 +74,7 @@ To reuse prepared state, set `parent` on [`k8s_test`](bazel-rules.html#k8s_test)
 ## Test a browser against a restored database
 
 ```bash
-bazel test //tests/market:browser
+bazel test --config=pods //tests/market:browser
 ```
 
 The [Market fixture](fixtures.html) restores an initialized database and starts separate PostgreSQL and Market Pods. Playwright drives Chromium through the website's sandboxed iframe and message channel. It adds an item, checks it off, reloads to verify the change, then removes it and reloads again.
@@ -73,8 +84,8 @@ Bazel gets Playwright and Chromium from Nix. The test opens the preview through 
 ## Control cache reuse
 
 ```bash
-bazel test --jobs=2 //...
-bazel test //tests/catalog:probes --nocache_test_results --test_output=all
+bazel test --config=pods --jobs=2 //...
+bazel test --config=pods //tests/catalog:probes --nocache_test_results --test_output=all
 ```
 
 The first command runs all default targets. The second forces a new cluster for one check while keeping build outputs and staged images. Declare extra files with `data` so Bazel can invalidate the right test.

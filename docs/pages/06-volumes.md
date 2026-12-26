@@ -6,8 +6,10 @@ Initialize a database once, then let several tests change their own copies. Baze
 
 ## Try two isolated claims
 
+Configure the [Bazel workload launcher](testing.html#run-workload-tests) before running these tests.
+
 ```bash
-bazel test //tests/volume:branches --nocache_test_results --test_output=all
+bazel test --config=pods //tests/volume:branches --nocache_test_results --test_output=all
 ```
 
 The seed operation writes a value and a marker. Two claims start from the same seed. The test edits the value and removes the marker on the left, then checks that the original files remain on the right.
@@ -73,8 +75,8 @@ One single-threaded IR FUSE process serves all restored claims in a test or reci
 On ext4, a PostgreSQL update used 504 KiB in the writable directory with block copying and 18.63 MiB with the default backend. Median warm time from checkpoint restore to a verified SQL query was about 0.28 seconds for both. Run the comparisons locally with
 
 ```bash
-bazel test --jobs=2 --nocache_test_results --test_output=all //tests/volume:block_cow //tests/volume:volume_cow
-bazel test --jobs=2 --local_test_jobs=1 --runs_per_test=5 --test_output=all //tests/state:left //tests/state:cow
+bazel test --config=pods --jobs=2 --nocache_test_results --test_output=all //tests/volume:block_cow //tests/volume:volume_cow
+bazel test --config=pods --jobs=2 --local_test_jobs=1 --runs_per_test=5 --test_output=all //tests/state:left //tests/state:cow
 ```
 
 ## Run many database tests
@@ -82,7 +84,7 @@ bazel test --jobs=2 --local_test_jobs=1 --runs_per_test=5 --test_output=all //te
 Set `worker = True` on sibling `k8s_run` recipes to prepare fixtures with persistent Bazel workers. The workers preload the runner and fork a fresh child for each recipe. Each `k8s_test` still gets a private database, API server and Bazel result. The pool runs locally and shares expanded read-only layers with the tests.
 
 ```bash
-bazel test --jobs=2 --local_test_jobs=2 --strategy=K8sFixture=worker \
+bazel test --config=pods --jobs=2 --local_test_jobs=2 --strategy=K8sFixture=worker \
   --worker_max_instances=K8sFixture=2 //tests/workers:cow
 ```
 
@@ -95,8 +97,8 @@ Run `tests/workers/benchmark.sh sample` for one limit on both storage backends, 
 For new application tests, use the [reusable Bazel rules](fixtures.html#build-a-postgresql-fixture) to reuse a prepared PostgreSQL volume in the Market list browser test.
 
 ```bash
-bazel test //:volume_graph --nocache_test_results
-bazel test //:volume_sizes --nocache_test_results --test_output=all
+bazel test --config=pods //:volume_graph --nocache_test_results
+bazel test --config=pods //:volume_sizes --nocache_test_results --test_output=all
 ```
 
 The graph initializes PostgreSQL, installs VectorChord and migrates a photos table. Two branches update the same row. The test reads the two changed rows and the original. Editing `tests/volume/right.sh` invalidates the right branch and the check.

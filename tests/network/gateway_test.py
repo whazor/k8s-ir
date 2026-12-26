@@ -75,26 +75,27 @@ def ready(path):
         if status == 200:
             return body
         if status != 502 or time.monotonic() > deadline:
-            raise AssertionError((status, body, api(prefix + "pods"), api(prefix + "pods/web/log")))
+            raise AssertionError((status, body, api(prefix + "pods"), api(prefix + f"pods/{service}/log")))
         time.sleep(.025)
 
 
-for secure in [False, True]:
-    store = tmp / ("tls" if secure else "plain")
-    restore_images(Path(echo) / "catalog.json", store, Path(tls_image) / "catalog.json")
-    with running_server(server, dict(env, K8S_IR_IMAGES=str(store))) as (proc, url):
-        gateway = urlsplit(proc.stdout.readline().strip())
-        assert gateway.scheme == "https" and gateway.hostname == "127.0.0.1" and gateway.port
-        api = Client(url)
-        assert request("/app/index.html")[0] == 503
-        assert request("/application")[0] == 404
-        assert request("/app/../escape")[0] == 400
-        assert request("/app/%2f")[0] == 400
-        assert request("/app", "other.localhost")[0] == 421
+store = tmp / "images"
+restore_images(Path(echo) / "catalog.json", store, Path(tls_image) / "catalog.json")
+with running_server(server, dict(env, K8S_IR_IMAGES=str(store))) as (proc, url):
+    gateway = urlsplit(proc.stdout.readline().strip())
+    assert gateway.scheme == "https" and gateway.hostname == "127.0.0.1" and gateway.port
+    api = Client(url)
+    assert request("/app/index.html")[0] == 503
+    assert request("/application")[0] == 404
+    assert request("/app/../escape")[0] == 400
+    assert request("/app/%2f")[0] == 400
+    assert request("/app", "other.localhost")[0] == 421
+    # Both upstreams share one gateway and one set of Service hooks.
+    for secure in [False, True]:
         ports = [{"port": port, "name": f"p{port}", "targetPort": 8080}
                  for port in ([443, 444] if secure else [80])]
         service = "secure" if secure else "web"
-        service_spec = {"selector": {"app": "web"}, "ports": ports}
+        service_spec = {"selector": {"app": service}, "ports": ports}
         if secure:
             # The gateway must find the IPv4 ClusterIP even when it is secondary.
             service_spec.update(ipFamilyPolicy="RequireDualStack", ipFamilies=["IPv6", "IPv4"])
@@ -118,7 +119,7 @@ for secure in [False, True]:
                     "busybox cat\nSCRIPT\n"
                     "busybox chmod 755 /tmp/cgi-bin/check; "
                     "exec busybox httpd -f -p 8080 -h /tmp"]}]}
-        api(prefix + "pods", "POST", {"metadata": {"name": "web", "labels": {"app": "web"}}, "spec": spec}, 201)
+        api(prefix + "pods", "POST", {"metadata": {"name": service, "labels": {"app": service}}, "spec": spec}, 201)
         if secure:
             assert b"s_server" in ready("/secure")
             assert request("/wrong")[0] == 502
@@ -132,4 +133,4 @@ for secure in [False, True]:
             assert request("/app/nested/child")[0] == 503
             api(prefix + "services/web", "DELETE")
             assert request("/app/index.html")[0] == 503
-        api.close()
+    api.close()

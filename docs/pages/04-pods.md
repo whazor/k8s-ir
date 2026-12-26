@@ -15,14 +15,13 @@ For a separate cluster, choose a Nix bundle, the [OCI catalog](#use-the-oci-cata
 
 ## Prepare a Nix image
 
-From the repository root, build a standalone server and create a private bundle. Keep this shell open for the following commands.
+After [building the token helper](networking.html#delegate-pod-networking), build a standalone server and create a private bundle. Keep this shell open for the following commands.
 
 ```bash
 bazel build //:server //:kubectl
 work="$(mktemp -d)"
 image="$(bazel run //:prepare -- "$work/bundle")"
-K8S_IR_BUNDLE="$work/bundle" bazel-bin/k8s-ir 18891 &
-server_pid=$!
+K8S_IR_BUNDLE="$work/bundle" K8S_IR_UNIT=k8s-ir-hello.service dev/bpf-token/run bazel-bin/k8s-ir 18891 &
 ```
 
 The API listens on loopback. Use a free port and a trusted machine. The single-image mode supports the prepared entry point and one container per Pod.
@@ -52,17 +51,17 @@ bazel-bin/dev/kubectl --server=http://127.0.0.1:18891 get pods
 Stop the sample server when finished.
 
 ```bash
-kill "$server_pid"
+sudo systemctl stop k8s-ir-hello.service
 ```
 
 ## Use the OCI catalog
 
-Prepare a new directory per cluster. The catalog requires rootless OverlayFS and a connected [network mode](networking.html).
+Prepare a new directory per cluster. The catalog requires OverlayFS and [eBPF delegation](networking.html).
 
 ```bash
 work="$(mktemp -d)"
 bazel run //tools/oci:prepare -- "$work/images"
-K8S_IR_NETWORK=rootless K8S_IR_IMAGES="$work/images" bazel-bin/k8s-ir
+K8S_IR_IMAGES="$work/images" dev/bpf-token/run bazel-bin/k8s-ir
 ```
 
 The first stdout line gives the server URL. Use the exact image references from `$work/images/catalog.json`. Images must be staged before startup. The runtime does not pull missing tags.

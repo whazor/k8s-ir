@@ -6,7 +6,7 @@ Time a new cluster, a complete application test, or a Bazel cache hit. Each meas
 
 ## Cluster startup
 
-One local run launched 50 server processes with empty databases and a prepared Nix hello image. Both measurements start at process launch.
+Before the eBPF migration, one local run launched 50 server processes with empty databases and a prepared Nix hello image. Both measurements start at process launch.
 
 | Milestone | Median | p95 |
 | --- | ---: | ---: |
@@ -18,10 +18,10 @@ The first sample ends after the HTTP readiness response. The second includes tha
 ## Reproduce the benchmark
 
 ```bash
-bazel test //:benchmark --nocache_test_results --test_output=all
+bazel test --run_under="$PWD/dev/bpf-token/run" //:benchmark --nocache_test_results --test_output=all
 ```
 
-For the connected network profile, pass `--test_env=K8S_IR_NETWORK=rootless`. The numbers above use the default isolated mode. Bazel startup, Nix realization, TLS and cold filesystem caches are outside the measurement.
+The current benchmark includes eBPF setup. Build the [token helper](networking.html#delegate-pod-networking) first. Bazel startup, Nix realization, TLS and cold filesystem caches are outside the measurement.
 
 ## Compare with K3s
 
@@ -68,28 +68,28 @@ With Immich running, k8s-ir checks for due probes every 200 ms. Reusing the six 
 | k8s-ir eBPF with caching | 210 ms | 7 mCPU | 37.2 MiB |
 | K3s from the earlier comparison | 1,100 ms | 37 mCPU | 625 MiB |
 
-The cached eBPF row shows medians from three fresh guests. CPU ranged from 40 to 240 ms. The two baselines are single runs. In a separate rootless run, CPU fell from 1,530 to 330 ms. These measurements cover the cluster and runtime processes, excluding Immich and Flux.
+The cached eBPF row shows medians from three fresh guests. CPU ranged from 40 to 240 ms. The two baselines are single runs. These measurements cover the cluster and runtime processes, excluding Immich and Flux.
 
 ## Immich Service routing before SQL caching
 
 A separate experiment ran each configuration in a fresh two-vCPU, 8 GiB KVM guest. Flux deployed Immich 3.4.2 with inference disabled. The test uploaded one 16×16 PNG, waited 12 seconds, sampled memory and observed 30 seconds without client requests. After 50 warm-up reads, it fetched the original 1,000 times per batch over fresh HTTP connections and verified every response.
 
-| Metric | k8s-ir rootless | k8s-ir eBPF | K3s |
-| --- | ---: | ---: | ---: |
-| Cluster and runtime memory (PSS) | 32 MiB | 35 MiB | 625 MiB |
-| Immich and its dependencies (PSS) | 2,180 MiB | 2,169 MiB | 2,248 MiB |
-| Flux (PSS) | 324 MiB | 327 MiB | 331 MiB |
-| Cluster CPU over 30 quiet seconds | 1.54 s | 1.52 s | 1.10 s |
-| Cluster CPU per 1,000 downloads | 0.32 s | 0.07 s | 0.06 s |
-| Elapsed time per 1,000 downloads | 2.42 s | 1.82 s | 2.20 s |
-| Cluster CPU across all 3,000 downloads | 0.97 s | 0.24 s | 0.45 s |
+| Metric | k8s-ir eBPF | K3s |
+| --- | ---: | ---: |
+| Cluster and runtime memory (PSS) | 35 MiB | 625 MiB |
+| Immich and its dependencies (PSS) | 2,169 MiB | 2,248 MiB |
+| Flux (PSS) | 327 MiB | 331 MiB |
+| Cluster CPU over 30 quiet seconds | 1.52 s | 1.10 s |
+| Cluster CPU per 1,000 downloads | 0.07 s | 0.06 s |
+| Elapsed time per 1,000 downloads | 1.82 s | 2.20 s |
+| Cluster CPU across all 3,000 downloads | 0.24 s | 0.45 s |
 
-Each column covers one deployment. Per-batch results are medians. The three batches used 300–350 ms of cluster CPU with the [rootless proxy](networking.html), 60–110 ms with eBPF and 60–330 ms with K3s. The counters cover live cluster and runtime processes. They exclude Immich, Flux, clients and separate kernel threads. Kernel routing can charge CPU to the connecting process. K3s ran its agent, containerd and CoreDNS.
+Each column covers one deployment. Per-batch results are medians. The three batches used 60–110 ms of cluster CPU with eBPF and 60–330 ms with K3s. The counters cover live cluster and runtime processes. They exclude Immich, Flux, clients and separate kernel threads. Kernel routing can charge CPU to the connecting process. K3s ran its agent, containerd and CoreDNS.
 
-The two k8s-ir tests share a cached disk and boot independent copy-on-write guests. They require Linux amd64 with KVM access. The eBPF test verifies that the TCP peer matches the current Pod IP, including after replacement.
+The k8s-ir test boots a copy-on-write guest from a cached disk. It requires Linux amd64 with KVM access. The eBPF test verifies that the TCP peer matches the current Pod IP, including after replacement.
 
 ```bash
-bazel test --jobs=1 --nocache_test_results --test_output=all //tests/immich:ebpf_vm //tests/immich:rootless_vm
+bazel test --jobs=1 --nocache_test_results --test_output=all //tests/immich:ebpf_vm
 ```
 
 ## Result caching

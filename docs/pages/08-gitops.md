@@ -7,10 +7,10 @@ Exercise the path from a Git commit to a working Kubernetes Service using four l
 ## Run the test
 
 ```bash
-bazel test //:gitops --nocache_test_results --test_output=all
+bazel test --run_under="$PWD/dev/bpf-token/run" //:gitops --nocache_test_results --test_output=all
 ```
 
-The test starts a rootless cluster, a Git server and a loopback OCI endpoint. It creates the CRDs and root Kustomization, then watches Flux apply the fixture in `tests/cluster-template`.
+The test starts a token-backed eBPF cluster, a Git server and a loopback OCI endpoint. It creates the CRDs and root Kustomization, then watches Flux apply the fixture in `tests/cluster-template`.
 
 ## Break and recover
 
@@ -23,7 +23,7 @@ The test checks the exact Git revision and HelmRelease generation to rule out st
 ## Check rendered manifests
 
 ```bash
-bazel test //:flux
+bazel test --run_under="$PWD/dev/bpf-token/run" //:flux
 ```
 
 This smaller test builds the template with the Flux CLI and checks a BusyBox page over a Service. Use it when you only need to verify rendering, substitution and connectivity.
@@ -34,9 +34,8 @@ This smaller test builds the template with the Flux CLI and checks a BusyBox pag
 bazel build --config=local --jobs=2 //tests/cluster-template:gitops
 ```
 
-Keep the same Bazel output base and Nix store. On Linux with user namespaces and `ip` available, run with loopback only.
+Keep the same Bazel output base and Nix store. On Linux with user namespaces and `ip` available, run with repository fetching disabled.
 
 ```bash
-unshare -Urn bash -ec 'ip link set lo up
-  bazel --batch test --config=local --jobs=2 --nofetch --nocache_test_results //:gitops'
+bazel test --run_under="$PWD/dev/bpf-token/run" --config=local --jobs=2 --nofetch --nocache_test_results //:gitops
 ```

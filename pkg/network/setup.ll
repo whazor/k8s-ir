@@ -22,6 +22,7 @@ declare i1 @policy_identity(i32)
 @peer = private constant [29 x i8] c"link set ir%d master ir0 up\0A\00"
 @errmsg = private constant [44 x i8] c"network setup failed for K8S_IR_NETWORK=%s\0A\00"
 
+@busy_cgroup = private constant [32 x i8] c"K8S_IR_CGROUP is populated: %s\0A\00"
 @need_cgroup = private constant [50 x i8] c"Set K8S_IR_CGROUP to an empty cgroup v2 subtree.\0A\00"
 @ip = external constant i8
 @connect4_elf = external constant i8
@@ -112,7 +113,10 @@ open:
 check:
   %cmp = call i32 @c_strncmp(ptr %buf, ptr @vacant, i64 12)
   %empty = icmp eq i32 %cmp, 0
-  br i1 %empty, label %parse, label %fail
+  br i1 %empty, label %parse, label %busy
+busy:
+  call i32 @c_dprintf(i32 2, ptr @busy_cgroup, ptr %path)
+  ret i1 false
 parse:
   %len = load i64, ptr @connect4_len
   %object = call ptr @c_bpf_object__open_mem(ptr @connect4_elf, i64 %len, ptr null)

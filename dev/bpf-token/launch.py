@@ -70,7 +70,7 @@ def launch(sudo, helper, command):
     check(libc.mount(os.fsencode(f"/proc/self/fd/{mount}"), b"/sys/fs/bpf", None, 4096, None),
           "bind delegated BPF filesystem")
     os.close(mount)
-    os.environ.update(K8S_IR_NETWORK="ebpf", K8S_IR_CGROUP=str(pods),
+    os.environ.update(K8S_IR_CGROUP=str(pods),
                       LIBBPF_BPF_TOKEN_PATH="/sys/fs/bpf")
     os.execvp(command[0], command)
 

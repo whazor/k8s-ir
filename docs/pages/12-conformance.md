@@ -15,9 +15,11 @@ Labels encode the upstream source path and line number. For example, `apps_daemo
 
 ## Run a selection
 
+Configure the [Bazel workload launcher](testing.html#run-workload-tests) before running these tests.
+
 ```bash
-bazel test //tests/conformance:apps_daemon_set_385
-bazel test --jobs=2 //:upstream
+bazel test --config=pods //tests/conformance:apps_daemon_set_385
+bazel test --config=pods --jobs=2 //:upstream
 ```
 
 The focused upstream suite includes 107 cases. The default test command includes that suite. Other groups such as `//tests:volumes` and `//tests:api_lifecycle` share the same individual targets.
@@ -25,7 +27,7 @@ The focused upstream suite includes 107 cases. The default test command includes
 ## Run the full suite
 
 ```bash
-bazel test --jobs=2 --keep_going //:conformance
+bazel test --config=pods --jobs=2 --keep_going //:conformance
 ```
 
 Expect failures. Each case gets a fresh database, TLS credentials, kubeconfig and private writable container layers. A case only passes if the upstream JUnit report contains exactly the selected successful spec. A skipped spec fails the target.
@@ -33,7 +35,7 @@ Expect failures. Each case gets a fresh database, TLS credentials, kubeconfig an
 Inspect `bazel-testlogs/tests/conformance/<target>/test.log` for the upstream assertion. To investigate a flaky case, force repeated fresh runs.
 
 ```bash
-bazel test --jobs=2 --runs_per_test=3 --nocache_test_results //tests/conformance:apps_rc_114
+bazel test --config=pods --jobs=2 --runs_per_test=3 --nocache_test_results //tests/conformance:apps_rc_114
 ```
 
 ## Known limits

@@ -37,13 +37,13 @@ jobs:
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           trap 'sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns="$original"' EXIT
           bazel test --repo_env=K8S_IR_TOOLCHAIN=nix --jobs=2 --test_output=errors --define DEB_VERSION="$version" \
-            //:smoke //:access //tests/api:controller_api //tests/network:relay \
+            //:smoke //:access //tests/api:controller_api //tests/cilium:admission //tests/network:relay \
             //tests/network:catalog_root //tests/network:ebpf //tests/network:dual_stack //packaging:apt
           cargo build --locked --jobs 2 --manifest-path dev/bpf-token/Cargo.toml
           bazel test --repo_env=K8S_IR_TOOLCHAIN=nix --jobs=2 --test_output=errors \
             --define DEB_VERSION="$version" --run_under="$PWD/dev/bpf-token/run" \
             --define K8S_IR_BPF_LAUNCHER="$PWD/dev/bpf-token/run" \
-            //:workloads //:runtime //tests/volume:branches //tests/network:gateway //tests/runtime:local_image //:gitops
+            //:workloads //:runtime //tests/volume:branches //tests/network:gateway //tests/runtime:local_image //tests/runtime:restored //:gitops
           bash packaging/action.sh "$RUNNER_TEMP/release"
           echo "path=$RUNNER_TEMP/release/k8s-ir_${version}_amd64.tar.gz" >> "$GITHUB_OUTPUT"
       - name: Verify signed APT installation on Ubuntu

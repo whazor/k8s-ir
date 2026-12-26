@@ -19,18 +19,18 @@ Read the bound URL from the first line of stdout. Without an image source the AP
 | --- | --- |
 | `K8S_IR_BUNDLE` | Path to one prepared Nix image bundle |
 | `K8S_IR_IMAGES` | Path to a prepared OCI catalog directory |
-| `K8S_IR_NETWORK` | `isolated`, `rootless` or `ebpf` |
+| `K8S_IR_NETWORK` | Only `ebpf` is accepted. Automatic with either image source |
 | `K8S_IR_CGROUP` | Absolute path to a dedicated empty cgroup v2 subtree for eBPF |
 | `K8S_IR_LABEL_GRANTS` | Exact workload label grants by authenticated user and namespace |
 | `K8S_IR_EGRESS` | Optional upstream resolver and TCP destinations for eBPF tests |
 
 See [Cilium policies](policies.html) for the JSON formats.
 
-Choose one image source. The OCI catalog needs a connected [network mode](networking.html). Use a dedicated test VM for eBPF.
+Choose one image source. Use [token delegation](networking.html#delegate-pod-networking) on a disposable runner. The launcher sets `K8S_IR_CGROUP` and `LIBBPF_BPF_TOKEN_PATH`.
 
 ## HTTPS gateway
 
-Set these variables separately from the API credentials. The [gateway](networking.html#local-https-gateway) requires `K8S_IR_NETWORK=rootless`. Use absolute paths.
+Set these variables separately from the API credentials. The [gateway](networking.html#local-https-gateway) requires `K8S_IR_NETWORK=ebpf`. Use absolute paths.
 
 | Variable | Meaning |
 | --- | --- |

@@ -6,7 +6,7 @@ names and a failed run can't leave state behind for the next one.
 
 ## Why use it for tests?
 
-- **Fast startup.** With a prepared image, median time from server launch
+- **Fast startup.** Before the eBPF migration, median time from server launch
   was **19.6 ms** to API readiness and **63.2 ms** to the first completed Pod.
 - **Reuse images across fresh clusters.** Preparing images once cut the
   Immich upload and Pod replacement test from **50.4 s to about 26 s**.
@@ -57,7 +57,7 @@ jobs:
   integration:
     runs-on: ubuntu-24.04
     steps:
-      - uses: whazor/k8s-ir@v0.2.0
+      - uses: whazor/k8s-ir@main
         with:
           image: registry.k8s.io/e2e-test-images/busybox:1.37.0-1
       - run: |
@@ -68,23 +68,19 @@ jobs:
 Omit `image` to prepare all pinned test images. The outputs are `url`,
 `kubeconfig` and `images`. For the fastest setup, specify the single
 image your test uses.
-When the release includes a bundled archive and the runner has the runtime
-dependencies, the Action unpacks it in the job directory. Older releases
-and runners missing dependencies use APT and need passwordless sudo.
-On GitHub-hosted runners it temporarily sets
-`kernel.apparmor_restrict_unprivileged_userns=0` if needed and restores it
-after the job. Self-hosted runners must already permit user namespaces.
-Use only trusted workloads. The loopback API allows anonymous requests.
+Use a trusted, disposable Ubuntu 24.04 amd64 runner with systemd and
+passwordless sudo. Pin the Action to a reviewed commit in your workflow.
+The Action checks the package checksum and extracts the archive or installs
+the Debian package. It builds the Rust helper with Cargo and loads a
+checksum-pinned, token-aware libbpf from the job directory.
+On hosted runners it temporarily sets `kernel.apparmor_restrict_unprivileged_userns=0`
+if needed and restores it after the job. Self-hosted runners must already
+permit user namespaces. The loopback API allows anonymous requests.
 
-For other CI systems, install the [amd64 package](packaging/) with
-`sudo apt-get install ./k8s-ir_0.2.0_amd64.deb` and run the following
-as one user.
-
-```bash
-work="$(mktemp -d)"
-k8s-ir-prepare "$work/images"
-K8S_IR_NETWORK=rootless K8S_IR_IMAGES="$work/images" k8s-ir
-```
+The server runs as the runner user. A transient systemd service provides
+a dedicated cgroup. The Rust helper runs once as root to authorize the BPF
+filesystem for that user namespace. See [token setup](dev/bpf-token/README.md)
+for the trust boundary and manual checks.
 
 ## Local development
 
@@ -105,10 +101,10 @@ sudo apk add bash clang21 clang21-dev llvm21-dev llvm21 lld21 g++ linux-headers 
   libbpf-dev jansson-dev libevent-dev sqlite-dev busybox-static crun iproute2 \
   fuse3-dev python3 py3-yaml openssl-dev openssl zstd
 timeout 30m bazel build //:server //:kubectl
-timeout 30m bazel test //:smoke //:workloads //tests/catalog:catalog
+timeout 30m bazel test //:smoke
 ```
 
-The rootless network and gateway tests need a static BusyBox with the
+The eBPF network and gateway tests need a static BusyBox with the
 `httpd`, `ip` and `wget` applets. Alpine's standard static build omits `httpd`.
 Set `--repo_env=K8S_IR_BUSYBOX=/absolute/path/to/busybox` for those tests.
 The gateway compiler uses PyYAML. Block copy-on-write tests require FUSE 3.
@@ -119,7 +115,8 @@ tools, browser tests and virtual machine fixtures still use Nix.
 The packaged GitHub Action, Flux and Immich fixtures, and the QEMU network
 tests still target amd64.
 
-Run `direnv allow` once. Run `./dev/start` to start the `k8s-ir` background
+On a trusted disposable systemd runner, build the [token helper](dev/bpf-token/README.md)
+then run `direnv allow` once. Run `./dev/start --token` to start the `k8s-ir` background
 job with the pinned image catalog. To select a private catalog, set
 `K8S_IR_IMAGES` to its absolute path. Direnv selects the project kubeconfig
 and adds the pinned kubectl to PATH. The job updates the loopback port on each start.
@@ -132,8 +129,20 @@ bgjob logs k8s-ir
 ```
 
 The health check is at https://k8s-ir.localhost/readyz. Use
-`bgjob stop k8s-ir` to stop the cluster. Once it exits, `./dev/start`
+`bgjob stop k8s-ir` to stop the cluster. Once it exits, `./dev/start --token`
 starts a fresh one. This development profile allows anonymous access.
+
+## Bazel workload tests
+
+For the workload examples below, build the [token helper](dev/bpf-token/README.md).
+On a disposable systemd test runner you can put these options in your personal Bazel
+configuration for this project and use `--config=pods` with workload tests.
+Substitute the absolute path to this checkout.
+
+```text
+test:pods --run_under=/path/to/k8s-ir/dev/bpf-token/run
+build:pods --define=K8S_IR_BPF_LAUNCHER=/path/to/k8s-ir/dev/bpf-token/run
+```
 
 ## Optional Nix image example
 
@@ -146,8 +155,7 @@ and start the prepared workload. The example enables neither authentication nor 
 bazel build //:server
 work="$(mktemp -d)"
 image="$(bazel run //:prepare -- "$work/bundle")"
-K8S_IR_BUNDLE="$work/bundle" bazel-bin/k8s-ir 18891 &
-server_pid=$!
+K8S_IR_BUNDLE="$work/bundle" K8S_IR_UNIT=k8s-ir-hello.service dev/bpf-token/run bazel-bin/k8s-ir 18891 &
 
 kubectl --server=http://127.0.0.1:18891 create --validate=false -f - <<EOF_POD
 apiVersion: v1
@@ -162,7 +170,7 @@ spec:
 EOF_POD
 
 kubectl --server=http://127.0.0.1:18891 get pods -o jsonpath='{.items[0].status.phase}'
-kill "$server_pid"
+sudo systemctl stop k8s-ir-hello.service
 ```
 
 The example writes Hello World to the server's stderr. The Pod transitions
@@ -179,15 +187,14 @@ point `K8S_IR_BUNDLE` at that directory. Keep the Nix closure rooted while using
 
 The conformance runner uses pinned native Linux images from registry.k8s.io.
 To start the same runtime manually, prepare a fresh private directory per
-cluster. This requires user namespaces, OverlayFS and one of the two
-connected network modes. Use a disposable development environment. Anyone
+cluster. This requires user namespaces, OverlayFS and [eBPF delegation](#networking). Use a disposable development environment. Anyone
 with API access can supply commands to these containers by default.
 
 ```bash
 bazel build //:server
 work="$(mktemp -d)"
 bazel run //tools/oci:prepare -- "$work/images"
-K8S_IR_NETWORK=rootless K8S_IR_IMAGES="$work/images" bazel-bin/k8s-ir
+K8S_IR_IMAGES="$work/images" dev/bpf-token/run bazel-bin/k8s-ir
 ```
 
 Use the exact keys in `$work/images/catalog.json`, including the registry
@@ -207,7 +214,7 @@ capture is limited to 4 MiB per container and disappears on Pod deletion.
 ## Local Bazel images
 
 The examples use `manual` to keep local fixtures out of wildcard builds.
-Run `bazel test //tests/runtime:local_image` to exercise a compressed image with a Job.
+Run `bazel test --config=pods //tests/runtime:local_image` to exercise a compressed image with a Job.
 
 Import a Linux Open Container Initiative image from a config and layer blobs.
 List the layers from base to application. The importer accepts plain tar, gzip
@@ -254,7 +261,7 @@ Append more store paths to the restore command to combine images.
 timeout 30m bazel build //:server //tests/cluster-template:local_echo
 work="$(mktemp -d)"
 python3 build/cluster.py --restore "$work/images" bazel-bin/tests/cluster-template/local_echo.store
-K8S_IR_NETWORK=rootless K8S_IR_IMAGES="$work/images" bazel-bin/k8s-ir
+K8S_IR_IMAGES="$work/images" dev/bpf-token/run bazel-bin/k8s-ir
 ```
 
 Use `local/echo:busybox` in the Pod. Keep the Bazel outputs available for the
@@ -287,10 +294,10 @@ to forward a custom application version header. The compiler does not read Backe
 
 ```sh
 timeout 30m bazel build //:server //tests/network:routes
-K8S_IR_NETWORK=rootless K8S_IR_IMAGES="$work/images" \
+K8S_IR_NETWORK=ebpf K8S_IR_IMAGES="$work/images" \
 K8S_IR_GATEWAY_ROUTES="$PWD/bazel-bin/tests/network/routes.json" \
 K8S_IR_GATEWAY_CERT="$PWD/localhost.crt" K8S_IR_GATEWAY_KEY="$PWD/localhost.key" \
-K8S_IR_GATEWAY_CA="$PWD/backend-ca.crt" K8S_IR_GATEWAY_PORT=8443 bazel-bin/k8s-ir
+K8S_IR_GATEWAY_CA="$PWD/backend-ca.crt" K8S_IR_GATEWAY_PORT=8443 dev/bpf-token/run bazel-bin/k8s-ir
 ```
 
 The first output line gives the API address. The second gives the gateway
@@ -304,27 +311,30 @@ route namespace. The compiler rejects filters, header matches, regex paths,
 cross-namespace backends and ambiguous routes. It does not enforce Gateway
 attachment policy. Select trusted routes explicitly.
 
-Use this for local tests. The proxy buffers requests up to 1 MiB and responses
+The gateway shares the Pod cgroup for upstream sockets. Policies that require a Pod identity block gateway traffic. The proxy buffers requests up to 1 MiB and responses
 up to 16 MiB. It forwards selected application headers and one value per header.
 It rejects encoded paths, segments starting with a dot and repeated slashes. It does not support
 client certificates, streaming, upgrades, HTTP/2 or gRPC.
 
-Run `timeout 30m bazel test //tests/network:gateway` for a complete example
+Run `timeout 30m bazel test --config=pods //tests/network:gateway` for a complete example
 with temporary certificates and real HTTP and HTTPS Pods.
 
 ## Networking
 
-Choose one mode per server with `K8S_IR_NETWORK`.
+Every Pod uses eBPF. The API can run without an image source or networking.
+Setting `K8S_IR_IMAGES` or `K8S_IR_BUNDLE` enables eBPF automatically.
+`K8S_IR_NETWORK=ebpf` also enables it explicitly. Remove any older mode
+setting and configure delegation before starting workloads.
 
-| Mode | Pod network | TCP and UDP Service routing |
-| --- | --- | --- |
-| `isolated` (default) | Private namespace per Pod, no inter-Pod links | Disabled |
-| `rootless` | Private user namespace, bridge and one veth per Pod | In-process round-robin proxy |
-| `ebpf` | Private bridge and one veth per Pod | Kernel cgroup socket hooks |
+On a trusted disposable systemd runner, build the [Rust helper](dev/bpf-token/README.md)
+once and launch a server with a prepared image catalog.
 
-Use `./dev/start` for a fresh rootless development cluster.
+```bash
+cargo build --locked --jobs 2 --manifest-path dev/bpf-token/Cargo.toml
+K8S_IR_IMAGES="$work/images" dev/bpf-token/run bazel-bin/k8s-ir
+```
 
-Both connected modes need Linux bridge and veth support. Prepare a fresh
+Linux needs bridge and veth support. Prepare a fresh
 bundle for `network.json` and the private resolver configuration. Keep it at
 the same path. The API socket stays on the caller's loopback. A new cluster
 network namespace contains the bridge, DNS responder and Service addresses.
@@ -338,13 +348,9 @@ families or `spec.ipFamilies: [IPv6]` for IPv6 only. ClusterIPs come from
 and exposes up to eight TCP or UDP ports with numeric or named targets. The resolver at
 `10.42.0.1` answers UDP and TCP queries for Service names such as `web`,
 `web.default` and `web.default.svc.cluster.local`. Bare names use the
-source Pod's namespace. The proxy and BPF map each support up to 64
+source Pod's namespace. The BPF map supports up to 64
 backends per port. The OCI catalog routes to ready backends. The single-image bundle uses running processes.
-The rootless proxy opens a second connection, so the backend sees the
-bridge address. The eBPF hook rewrites the Pod's destination directly.
-
-Run the [Linux sandbox checks](dev/bpf-token/README.md) to verify isolated Pod traffic.
-The rootless check needs no BPF privileges. The optional token check delegates a limited policy inside a disposable guest.
+The eBPF hooks rewrite the destination directly so the backend sees the Pod's address.
 
 The easiest way to exercise eBPF is `bazel test //tests/network:ebpf`.
 This boots a disposable Linux guest under QEMU with no external network.
@@ -356,7 +362,7 @@ children into that cgroup. The server owns the link and map and releases
 them on exit. A failed setup aborts startup. Use a dedicated VM for this
 privileged mode. The development API allows anonymous callers by default.
 
-In eBPF mode, [Kubernetes NetworkPolicy and Cilium policies](docs/pages/05-policies.md)
+[Kubernetes NetworkPolicy and Cilium policies](docs/pages/05-policies.md)
 can restrict Pod traffic by labels and ports. Cilium also supports DNS rules
 and IPv4 HTTP inspection. External TCP requires
 explicit operator configuration. Run `bazel test --jobs=2 //tests/cilium:all_policies`
@@ -365,14 +371,14 @@ SCTP remain unsupported. Use trusted test workloads.
 
 ## Test GitOps changes
 
-Run `bazel test //:gitops --nocache_test_results --test_output=all` to watch
+Run `bazel test --run_under="$PWD/dev/bpf-token/run" //:gitops --nocache_test_results --test_output=all` to watch
 Flux install the real echo chart, fail an upgrade with a bad readiness
 probe, and recover after a Git revert. See the [cluster-template fixture](tests/cluster-template/)
 for the upstream reference, offline staging and browser commands.
 
 For a multi-service example, [the Immich test](tests/immich/) uploads a PNG,
 replaces PostgreSQL and the Immich server in turn, then signs in and reads
-the original after each replacement. Run it explicitly with `bazel test //:immich`.
+the original after each replacement. Run it explicitly with `bazel test --config=pods //:immich`.
 
 ## Cache integration test setup
 
@@ -383,14 +389,14 @@ On Linux, use the [process fixture](tests/process/README.md) to restore a stoppe
 Follow [Reusable Bazel fixtures](docs/pages/07a-fixtures.md) to share a migrated
 PostgreSQL volume across tests and give each branch its own writable copy.
 
-Run `bazel test //:state_graph --nocache_test_results` to [combine a live API
+Run `bazel test --config=pods //:state_graph --nocache_test_results` to [combine a live API
 checkpoint with cached PostgreSQL volumes](tests/state/). Each branch starts
 a private Pod. Run `tests/state/benchmark.sh` to measure time to the first
 verified SQL read with fresh and cached databases.
 
-Run `bazel test --jobs=2 --nocache_test_results //tests/cnpg:operator` to
+Run `bazel test --config=pods --jobs=2 --nocache_test_results //tests/cnpg:operator` to
 [bootstrap PostgreSQL with CloudNativePG](tests/cnpg/) and verify SQL.
-Run `bazel test --jobs=2 --nocache_test_results //:process_graph` to
+Run `bazel test --config=pods --jobs=2 --nocache_test_results //:process_graph` to
 [resume a checkpointed child process in two Pods](tests/process/).
 
 Run `bazel test //:memory_graph --nocache_test_results --test_output=all`
@@ -398,9 +404,9 @@ twice to [branch tests from a running API server](tests/memory/).
 The second run reuses both checkpoints and restores a private copy for each test.
 
 [The PostgreSQL volume graph](tests/volume/) demonstrates cacheable volume
-operations and isolated branches. Run `bazel test //:volume_graph --nocache_test_results`
+operations and isolated branches. Run `bazel test --config=pods //:volume_graph --nocache_test_results`
 twice to exercise the same database snapshots with fresh test Pods.
-Use `bazel test //:volume_sizes --nocache_test_results --test_output=all` to
+Use `bazel test --config=pods //:volume_sizes --nocache_test_results --test_output=all` to
 measure OverlayFS copy-up and compare PostgreSQL WAL segment sizes.
 
 ### Reuse the cluster in a Bazel test
@@ -410,7 +416,7 @@ server, [tests/runtime](tests/runtime/BUILD.bazel) for local and Nix images,
 or [tests/catalog](tests/catalog/BUILD.bazel) for HTTPS and the shared OCI
 snapshot. Bazel gives each file a separate cluster and cache entry.
 For example, run `tests/catalog/example_test.py` with
-`bazel test //tests/catalog:example`. The existing `//tests:catalog` suite
+`bazel test --config=pods //tests/catalog:example`. The existing `//tests:catalog` suite
 picks it up automatically.
 
 For a fixture with its own inputs, declare the test in its directory's
@@ -445,19 +451,18 @@ Use `tls = True` alone for anonymous HTTPS. Other image sources are
 `layers`, as in [GitOps](tests/cluster-template/BUILD.bazel).
 
 Use `volumes` to seed claims from a cached Pod operation. Run
-`bazel test //tests/volume:branches` to check that writes and deletions
+`bazel test --config=pods //tests/volume:branches` to check that writes and deletions
 in one claim leave a second copy untouched. Tests that restart the server
 themselves, such as persistence and the benchmark, use `k8s_ir_process_test`.
 
 ## Measure and test
 
 ```bash
-bazel test //...
-bazel test --nocache_test_results --test_output=all //:benchmark
-bazel test --nocache_test_results --test_env=K8S_IR_NETWORK=rootless --test_output=all //:benchmark
+bazel test //:smoke //tests/network:ebpf
+bazel test --run_under="$PWD/dev/bpf-token/run" --nocache_test_results --test_output=all //:benchmark
 bazel query 'tests(//:conformance)'
-bazel test //tests/conformance:apps_daemon_set_385
-bazel test --jobs=2 //:conformance
+bazel test --config=pods //tests/conformance:apps_daemon_set_385
+bazel test --config=pods --jobs=2 //:conformance
 ```
 
 The benchmark reports bundle preparation separately. It launches 50 new
@@ -475,8 +480,7 @@ are outside the timed process measurements.
 | `//:flux` | [Offline cluster-template fixture](tests/cluster-template/) with Flux builds, Secret substitution and HTTP through a Service |
 | `//tests/abi` | Generated C bindings, aggregate and callback ABI, invalid IR rejection and inlining |
 | `//tests/network:dual_stack` | IPv4 and IPv6 TCP and UDP Services, DNS, EndpointSlices and NetworkPolicy in a VM |
-| `//tests/network:rootless` | Direct Pod TCP, Service routing, DNS, selector changes and deletion |
-| `//tests/network:ebpf` | Same traffic through a real kernel BPF program in an isolated VM, manual |
+| `//tests/network:ebpf` | Pod TCP, Service routing, DNS, selector changes and deletion in a disposable Linux VM |
 | `//:persistence` | Single-writer exclusion, identity, revision and deletion across restarts |
 | `//:workloads` | Deployment, ReplicaSet, scaling, child replacement, Job completion and cleanup |
 | `//:access` | TLS bearer authentication and resource, namespace and verb restrictions |
@@ -564,7 +568,7 @@ rollback and retry.
 | `pkg/storage` | SQLite schema, transactions and prepared statement reuse |
 | `pkg/controllers` | Native replica reconciliation and storage queries |
 | `pkg/runtime` | Rootless crun process launch, reaping and Pod status |
-| `pkg/network` | Namespace setup, Service address allocation, DNS, proxy and eBPF program |
+| `pkg/network` | Namespace setup, Service address allocation, DNS, HTTPS gateway and eBPF program |
 | `pkg/policy` | Policy admission, identity and port decisions, DNS grants and HTTP/TLS inspection |
 | `pkg/watch` | Watch streams, selectors and bounded event history |
 | `pkg/linux`, `tools/bindgen` | [Header imports and C wrapper generation](tools/bindgen/README.md) |

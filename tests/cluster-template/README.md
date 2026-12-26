@@ -1,5 +1,7 @@
 # Test a Flux change offline
 
+Build the [BPF token helper](../../dev/bpf-token/README.md) on a trusted disposable runner before running native workload tests.
+
 This fixture comes from [onedr0p/cluster-template at
 1ce18b6](https://github.com/onedr0p/cluster-template/tree/1ce18b68389d27239113808b782c60659f6524c8/template/config/kubernetes)
 under the [upstream MIT license](LICENSE). It uses a single node, an internal gateway,
@@ -8,10 +10,10 @@ a test domain, and no addons, deploy key, webhook or Cilium.
 ## Run the controller test
 
 ```bash
-bazel test //:gitops --test_output=all --nocache_test_results
+bazel test --run_under="$PWD/dev/bpf-token/run" //:gitops --test_output=all --nocache_test_results
 ```
 
-The test starts a disposable rootless k8s-ir cluster. Source-controller,
+The test starts a disposable k8s-ir cluster with eBPF. Source-controller,
 source-watcher, kustomize-controller and helm-controller run as local
 processes with its kubeconfig. The test bootstraps CRDs, a namespace,
 a GitRepository and the root Kustomization with the template's sync patch.
@@ -46,18 +48,17 @@ network access. Keep the Nix store, Bazel repositories and output base.
 bazel build --config=local --jobs=2 //tests/cluster-template:gitops
 ```
 
-The following command verifies the run with only loopback available.
+The following command disables repository fetching.
 Use the same Bazel version and output base in both steps.
 
 ```bash
-unshare -Urn bash -ec 'ip link set lo up
-  bazel --batch test --config=local --jobs=2 --nofetch --nocache_test_results --test_output=all //:gitops'
+bazel test --run_under="$PWD/dev/bpf-token/run" --config=local --jobs=2 --nofetch --nocache_test_results //:gitops
 ```
 
 ## Open the real echo Service
 
 ```bash
-bgjob add k8s-ir-gitops -- bash -ec 'exec bazel run --test_env=GITOPS_PORT="$(localhttp k8s-ir-gitops)" //tests/cluster-template:gitops'
+bgjob add k8s-ir-gitops -- bash -ec 'exec bazel run --run_under="$PWD/dev/bpf-token/run" --test_env=GITOPS_PORT="$(localhttp k8s-ir-gitops)" //tests/cluster-template:gitops'
 ```
 
 Open [Echo](https://k8s-ir-gitops.localhost/) after the first HTTP check.
@@ -67,7 +68,7 @@ Stop it with `bgjob stop k8s-ir-gitops`.
 
 ## Fast manifest check
 
-`bazel test //:flux` checks seven HelmRelease manifests across four namespaces
+`bazel test --run_under="$PWD/dev/bpf-token/run" //:flux` checks seven HelmRelease manifests across four namespaces
 with `flux build ks`. It adds [a BusyBox page](http.yaml) to a temporary
 copy of the fixture and checks Secret substitution through a client Pod.
 This separate test runs without Flux controllers or Helm installation.

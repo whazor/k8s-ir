@@ -83,7 +83,8 @@ async function start() {
   ], {
     detached: true,
     stdio: ['ignore', fs.openSync(stdout, 'w'), fs.openSync(log, 'w')],
-    env: { ...env, K8S_IR_UNIT: unit, K8S_IR_TOKEN_HELPER: helper, K8S_IR_IMAGES: images },
+    env: { ...env, K8S_IR_UNIT: unit, K8S_IR_TOKEN_HELPER: helper,
+           K8S_IR_NETWORK: 'ebpf', K8S_IR_IMAGES: images },
   });
   server.unref();
   for (let i = 0; i < 200; i++) {

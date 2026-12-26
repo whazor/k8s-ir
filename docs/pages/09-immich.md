@@ -7,10 +7,10 @@ Run a full photo upload against a disposable Immich installation. Replace Postgr
 ## Run a fresh cluster
 
 ```bash
-bazel test //:immich --nocache_test_results --test_output=all
+bazel test --run_under="$PWD/dev/bpf-token/run" //:immich --nocache_test_results --test_output=all
 ```
 
-This manual target needs Linux amd64 and rootless workloads. The first build stages about 1.1 GB of compressed images and expands them in `@immich_images`. Each container gets a private OverlayFS layer over its prepared image. Every fresh test starts with empty claims and runs the database migration.
+This manual target needs Linux amd64 and [BPF token setup](networking.html#delegate-pod-networking). The first build stages about 1.1 GB of compressed images and expands them in `@immich_images`. Each container gets a private OverlayFS layer over its prepared image. Every fresh test starts with empty claims and runs the database migration.
 
 ## What the test checks
 
@@ -23,7 +23,7 @@ The machine learning service must respond to its health check. Model downloads a
 ## Reuse a result
 
 ```bash
-bazel test //:immich
+bazel test --run_under="$PWD/dev/bpf-token/run" //:immich
 ```
 
 A passing result can be reused when the inputs are unchanged. The [benchmarks](benchmarks.html#immich) distinguish a fresh run with staged images from a Bazel cache hit.
