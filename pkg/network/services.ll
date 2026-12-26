@@ -1,3 +1,4 @@
+@dns_error = private constant [43 x i8] c"Cannot start cluster DNS on 10.42.0.1:53.\0A\00"
 @init = private constant [32 x i8] c"INSERT INTO connected VALUES(1)\00"
 @err = private constant [33 x i8] c"network reconciliation failed%s\0A\00"
 @empty = private constant [1 x i8] c"\00"
@@ -34,7 +35,10 @@ on:
   br i1 %ok, label %dns, label %fail
 dns:
   %ready = call i1 @start_dns(ptr %db, ptr %base)
-  ret i1 %ready
+  br i1 %ready, label %done, label %dns_failed
+dns_failed:
+  call i32 @c_dprintf(i32 2, ptr @dns_error, ptr null)
+  br label %fail
 fail:
   ret i1 false
 done:

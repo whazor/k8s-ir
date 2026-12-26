@@ -18,6 +18,9 @@ if [[ -e /etc/NIXOS ]]; then
     systemd_run=/run/current-system/sw/bin/systemd-run
     python=/run/current-system/sw/bin/python3
 fi
+# Only the command owns the unit lifetime. A container PID 1 can ignore
+# SIGTERM, so have systemd reap the remaining subtree when the command exits.
 exec "$sudo" -n "$systemd_run" --quiet --wait --pipe --collect \
-    --uid="$(id -u)" --gid="$(id -g)" --property=Delegate=yes --property=TimeoutStopSec=5s \
+    --uid="$(id -u)" --gid="$(id -g)" --property=Delegate=yes \
+    --property=KillMode=mixed --property=TimeoutStopSec=5s \
     --working-directory="$PWD" "${args[@]}" "$python" -I "$here/launch.py" "$sudo" "$helper" "$@"

@@ -115,8 +115,8 @@ def container(server, kubectl, script, parent, output, *data):
 
         # CRIU saves the bounding set at capture. The restored server must
         # be able to create Pod namespaces and attach its delegated hooks.
-        caps = ["CAP_CHECKPOINT_RESTORE", "CAP_SYS_PTRACE", "CAP_NET_ADMIN", "CAP_SETPCAP",
-                "CAP_SETFCAP", "CAP_SYS_ADMIN", "CAP_BPF", "CAP_PERFMON", "CAP_SETUID", "CAP_SETGID"]
+        caps = ["CAP_CHECKPOINT_RESTORE", "CAP_SYS_PTRACE", "CAP_NET_ADMIN", "CAP_NET_BIND_SERVICE",
+                "CAP_SETPCAP", "CAP_SETFCAP", "CAP_SYS_ADMIN", "CAP_BPF", "CAP_PERFMON", "CAP_SETUID", "CAP_SETGID"]
         if delegated:
             credentials.append("K8S_IR_CGROUP=/sys/fs/cgroup/pods")
         config = {

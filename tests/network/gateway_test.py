@@ -133,4 +133,7 @@ with running_server(server, dict(env, K8S_IR_IMAGES=str(store))) as (proc, url):
             assert request("/app/nested/child")[0] == 503
             api(prefix + "services/web", "DELETE")
             assert request("/app/index.html")[0] == 503
+    for name in ("web", "secure"):
+        api(prefix + "pods/" + name, "DELETE", {"gracePeriodSeconds": 0})
     api.close()
+    print("Verified HTTP and HTTPS upstreams through eBPF Services", flush=True)
