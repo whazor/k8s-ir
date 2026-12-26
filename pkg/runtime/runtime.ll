@@ -28,6 +28,10 @@ declare void @exec_hook(ptr, i32, ptr)
 declare i1 @pod_network(i32)
 declare i1 @enter_network(i32)
 declare i32 @shared_network(i32)
+@launch_error = private constant [31 x i8] c"Pod launcher failed during %s\0A\00"
+@stage_net = private constant [14 x i8] c"network setup\00"
+@stage_root = private constant [13 x i8] c"rootfs mount\00"
+@stage_exec = private constant [10 x i8] c"crun exec\00"
 @net_name = private constant [15 x i8] c"shared_network\00"
 
 define internal void @share(ptr %ctx, i32 %argc, ptr %args) {
@@ -120,6 +124,8 @@ connected:
   call i32 @c_execv(ptr @crun, ptr %argsv)
   br label %fail
 fail:
+  %stage = phi ptr [@stage_net, %shared], [@stage_net, %single], [@stage_root, %catalog], [@stage_exec, %connected]
+  call i32 @c_dprintf(i32 2, ptr @launch_error, ptr %stage)
   call void @c__exit(i32 127)
   unreachable
 parent:
