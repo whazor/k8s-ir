@@ -6,7 +6,7 @@ try {
   if (STATE_unit && /^k8s-ir-[a-zA-Z0-9]{6}\.service$/.test(STATE_unit)) {
     // A failed start may already have collected the transient service.
     try {
-      execFileSync('sudo', ['-n', 'systemctl', 'stop', STATE_unit]);
+      execFileSync('sudo', ['-n', 'systemctl', 'stop', STATE_unit], { stdio: 'pipe' });
     } catch (error) {
       if (!error.stderr?.toString().includes('not loaded')) throw error;
     }

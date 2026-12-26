@@ -21,6 +21,8 @@ def delegate(channel, sudo, helper):
     # the BPF filesystem. The privileged helper never runs the workload.
     with channel:
         message, fds, flags, _ = socket.recv_fds(channel, 1, 1, socket.MSG_CMSG_CLOEXEC)
+        if not message:
+            return  # The launcher failed before opening a filesystem.
         if message != b"F" or len(fds) != 1 or flags & socket.MSG_CTRUNC:
             raise RuntimeError("Missing BPF filesystem context")
         try:
@@ -46,8 +48,15 @@ def launch(sudo, helper, command):
         Path("/proc/self/uid_map").write_text(f"0 {uid} 1")
         Path("/proc/self/gid_map").write_text(f"0 {gid} 1")
         check(libc.mount(None, b"/", None, (1 << 14) | (1 << 18), None), "private mounts")
+        # Reuse the runner's cgroup2 mount options. A second cgroup2
+        # mount can fail with EBUSY when the host uses nsdelegate.
+        entry = next(line for line in Path("/proc/self/cgroup").read_text().splitlines()
+                     if line.startswith("0::/"))
+        group = CGROUP / entry.removeprefix("0::/")
+        if group == CGROUP or ".." in group.parts:
+            raise RuntimeError("Expected a delegated service cgroup")
         os.unshare(os.CLONE_NEWCGROUP)
-        check(libc.mount(b"none", bytes(CGROUP), b"cgroup2", 2 | 4 | 8, None), "private cgroup2")
+        check(libc.mount(bytes(group), bytes(CGROUP), None, 4096, None), "bind delegated cgroup")
         if Path("/proc/self/cgroup").read_text().strip() != "0::/":
             raise RuntimeError("Expected cgroup v2 namespace root")
         pods = CGROUP / "pods"
