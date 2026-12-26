@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Explicit opt-in for trusted jobs on disposable systemd runners.
+set -euo pipefail
+here="$(cd "$(dirname "$0")" && pwd)"
+helper="${K8S_IR_TOKEN_HELPER:-$here/target/debug/bpf-token}"
+[[ -x "$helper" ]] || { echo "Build $helper first (see dev/bpf-token/README.md)" >&2; exit 1; }
+args=()
+if [[ -n ${K8S_IR_UNIT:-} ]]; then args+=("--unit=$K8S_IR_UNIT"); fi
+# Forward fixture inputs, not the runner's credentials or sudo environment.
+for key in PATH HOME TMPDIR PYTHONPATH GITOPS_PORT FLUX CHART CONTROLLER_INDEX RUNFILES_DIR JAVA_RUNFILES ${!TEST_@} ${!K8S_IR_@}; do
+    if [[ -v "$key" ]]; then args+=("--setenv=$key=${!key}"); fi
+done
+sudo=/usr/bin/sudo
+systemd_run=/usr/bin/systemd-run
+python=/usr/bin/python3
+if [[ -e /etc/NIXOS ]]; then
+    sudo=/run/wrappers/bin/sudo
+    systemd_run=/run/current-system/sw/bin/systemd-run
+    python=/run/current-system/sw/bin/python3
+fi
+exec "$sudo" -n "$systemd_run" --quiet --wait --pipe --collect \
+    --uid="$(id -u)" --gid="$(id -g)" --property=Delegate=yes --property=TimeoutStopSec=5s \
+    --working-directory="$PWD" "${args[@]}" "$python" -I "$here/launch.py" "$sudo" "$helper" "$@"

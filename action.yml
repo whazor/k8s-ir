@@ -1,5 +1,5 @@
 name: Start k8s-ir
-description: Start a disposable Kubernetes API and rootless workloads on an Ubuntu amd64 runner
+description: Start a disposable Kubernetes API and eBPF Pod networking on an Ubuntu amd64 runner
 inputs:
   image:
     description: Prepare only this exact registry.k8s.io reference. By default prepare the complete test catalog.

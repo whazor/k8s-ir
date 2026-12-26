@@ -28,6 +28,22 @@ function download(dir) {
   return pkg;
 }
 
+function prepareDelegation(dir) {
+  const manifest = join(__dirname, '../../dev/bpf-token/Cargo.toml');
+  const target = join(dir, 'target');
+  run('cargo', 'build', '--locked', '--jobs', '2', '--manifest-path', manifest, '--target-dir', target);
+
+  // Noble's libbpf predates tokens. Keep the token-aware library private to the server.
+  const pkg = join(dir, 'libbpf.deb');
+  run('curl', '-fsSL', '--retry', '3', '-o', pkg,
+      'https://deb.debian.org/debian/pool/main/libb/libbpf/libbpf1_1.5.0-3_amd64.deb');
+  const hash = require('node:crypto').createHash('sha256').update(fs.readFileSync(pkg)).digest('hex');
+  if (hash !== '04c96ead3024888d80d08c8d08cc8cf4589f4614627acc69519f87ffb5adc1c2')
+    throw Error('libbpf package checksum mismatch');
+  run('dpkg-deb', '-x', pkg, dir);
+  return join(target, 'debug/bpf-token');
+}
+
 async function start() {
   if (process.platform !== 'linux' || process.arch !== 'x64')
     throw Error('Use an Ubuntu 24.04 amd64 runner');
@@ -36,11 +52,10 @@ async function start() {
   const started = performance.now();
   const pkg = env.INPUT_PACKAGE || download(dir);
   let bin = '/usr/bin';
-  const serverEnv = { ...env, K8S_IR_NETWORK: 'rootless' };
+  const helper = prepareDelegation(dir);
   if (pkg.endsWith('.tar.gz')) {
     run('tar', '-xzf', resolve(pkg), '-C', dir);
     bin = join(dir, 'usr/bin');
-    serverEnv.LD_LIBRARY_PATH = join(dir, 'usr/lib/x86_64-linux-gnu');
   } else {
     run('sudo', 'apt-get', 'update', '-qq');
     run('sudo', 'apt-get', 'install', '-y', '--no-install-recommends', resolve(pkg));
@@ -61,13 +76,16 @@ async function start() {
   const prepared = performance.now();
   const stdout = join(dir, 'url');
   const log = join(dir, 'server.log');
-  const server = spawn(join(bin, 'k8s-ir'), [], {
+  const unit = dir.split('/').pop() + '.service';
+  save('unit', unit);
+  const server = spawn(join(__dirname, '../../dev/bpf-token/run'), [
+    '/usr/bin/env', 'LD_LIBRARY_PATH=' + join(dir, 'usr/lib/x86_64-linux-gnu'), join(bin, 'k8s-ir'),
+  ], {
     detached: true,
     stdio: ['ignore', fs.openSync(stdout, 'w'), fs.openSync(log, 'w')],
-    env: { ...serverEnv, K8S_IR_IMAGES: images },
+    env: { ...env, K8S_IR_UNIT: unit, K8S_IR_TOKEN_HELPER: helper, K8S_IR_IMAGES: images },
   });
   server.unref();
-  save('pid', server.pid);
   for (let i = 0; i < 200; i++) {
     await sleep(50);
     if (server.exitCode !== null || server.signalCode) break;

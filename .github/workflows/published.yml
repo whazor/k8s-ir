@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: [.github/workflows/published.yml]
+    paths: [.github/workflows/published.yml, .github/action/**, dev/bpf-token/**, action.yml]
 
 permissions: {}
 
@@ -13,7 +13,7 @@ jobs:
     timeout-minutes: 10
     steps:
       # No checkout or local package. Exercise the same path as a downstream job.
-      - uses: whazor/k8s-ir@v0.2.0
+      - uses: whazor/k8s-ir@main
         id: cluster
         with:
           image: registry.k8s.io/e2e-test-images/busybox:1.37.0-1
@@ -26,5 +26,10 @@ jobs:
           test "$KUBECONFIG" = "$CONFIG"
           test -s "$IMAGES/catalog.json"
           curl -fsS "$URL/readyz" | grep -qx ok
-          kubectl create deployment canary --image=registry.k8s.io/e2e-test-images/busybox:1.37.0-1 -- sleep 60
+          image=registry.k8s.io/e2e-test-images/busybox:1.37.0-1
+          kubectl create deployment canary --image="$image" -- /bin/busybox httpd -f -p 8080 -h /etc
+          kubectl expose deployment canary --port=80 --target-port=8080
           kubectl wait --for=condition=Ready pod -l app=canary --timeout=45s
+          kubectl run probe --restart=Never --image="$image" --command -- /bin/busybox wget -T 5 -qO- http://canary/resolv.conf
+          kubectl wait --for=jsonpath='{.status.phase}'=Succeeded pod/probe --timeout=30s
+          kubectl logs probe | grep -F 'nameserver 10.42.0.1'

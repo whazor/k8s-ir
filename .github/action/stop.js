@@ -1,11 +1,15 @@
 const fs = require('node:fs');
 const { execFileSync } = require('node:child_process');
-const { STATE_pid, STATE_dir, STATE_restore } = process.env;
+const { STATE_unit, STATE_dir, STATE_restore } = process.env;
 
 try {
-  if (STATE_pid && fs.existsSync('/proc/' + STATE_pid + '/exe') &&
-      ['/usr/bin/k8s-ir', STATE_dir + '/usr/bin/k8s-ir'].includes(fs.readlinkSync('/proc/' + STATE_pid + '/exe'))) {
-    process.kill(-Number(STATE_pid), 'SIGTERM');
+  if (STATE_unit && /^k8s-ir-[a-zA-Z0-9]{6}\.service$/.test(STATE_unit)) {
+    // A failed start may already have collected the transient service.
+    try {
+      execFileSync('sudo', ['-n', 'systemctl', 'stop', STATE_unit]);
+    } catch (error) {
+      if (!error.stderr?.toString().includes('not loaded')) throw error;
+    }
   }
   if (STATE_dir) fs.rmSync(STATE_dir, { recursive: true, force: true });
 } finally {
