@@ -214,7 +214,6 @@ def serve() -> None:
                 "/check.py",
                 "/server",
                 "/bin/busybox",
-                "ebpf",
             ]
             start = time.monotonic()
             with sandbox("test", command) as (test_ns, test):

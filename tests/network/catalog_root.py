@@ -1,4 +1,4 @@
-"""Reproduce a sudo launch against a runner-owned catalog in the disposable VM."""
+"""Run a catalog-backed Deployment with eBPF in the disposable VM."""
 import http.client
 import json
 import os
@@ -11,7 +11,7 @@ import time
 from cluster import running_server
 from prepare import write_catalog
 
-server, busybox, _ = sys.argv[1:]
+server, busybox = sys.argv[1:]
 store = Path("/tmp/images")
 store.mkdir(mode=0o700)
 ref = "local/busybox:test"
@@ -20,12 +20,7 @@ for directory in ("bin", "etc", "proc", "dev", "tmp"):
     (store / "abc" / directory).mkdir(parents=True)
 shutil.copy(busybox, store / "abc/bin/busybox")
 
-env = dict(os.environ, K8S_IR_NETWORK="rootless", K8S_IR_IMAGES=str(store))
-os.chown(store, 1000, 1000)
-result = subprocess.run([server], env=env, capture_output=True, timeout=15)
-assert result.returncode == 1 and not result.stdout and b"same user" in result.stderr, result
-
-os.chown(store, 0, 0)
+env = dict(os.environ, K8S_IR_IMAGES=str(store))
 with running_server(server, env) as (_, url):
     client = http.client.HTTPConnection(url.split("//")[1], timeout=15)
     labels = {"app": "ci"}

@@ -87,7 +87,7 @@ if $python_root/bin/python3 -IBS /token_check.py &&
 fi
 INIT
 else
-    echo "if $python_root/bin/python3 -B /check.py /server /bin/busybox ebpf; then echo NETWORK_VM_PASS; fi" >> "$root/guest"
+    echo "if $python_root/bin/python3 -B /check.py /server /bin/busybox; then echo NETWORK_VM_PASS; fi" >> "$root/guest"
 fi
 echo 'poweroff -f' >> "$root/guest"
 cat > "$root/init" <<'INIT'

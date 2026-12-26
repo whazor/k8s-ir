@@ -1,4 +1,4 @@
-"""Exercise the compiled routes against real rootless Services on both protocols."""
+"""Exercise the compiled routes against real eBPF Services on both protocols."""
 from base64 import b64encode
 import copy
 import http.client
@@ -43,7 +43,7 @@ def certificate(name):
 front, key = certificate("localhost")
 back, private = certificate("web.default.svc")
 context = ssl.create_default_context(cafile=front)
-env = dict(os.environ, K8S_IR_NETWORK="rootless", K8S_IR_GATEWAY_CERT=str(front),
+env = dict(os.environ, K8S_IR_NETWORK="ebpf", K8S_IR_GATEWAY_CERT=str(front),
            K8S_IR_GATEWAY_KEY=str(key), K8S_IR_GATEWAY_ROUTES=str(Path(routes).absolute()))
 invalid = subprocess.run([server], env=env, capture_output=True, timeout=5)
 assert invalid.returncode == 1 and b"HTTPS gateway" in invalid.stderr, invalid

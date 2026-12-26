@@ -4,12 +4,12 @@
 @port_env = private constant [20 x i8] c"K8S_IR_GATEWAY_PORT\00"
 @ca_env = private constant [18 x i8] c"K8S_IR_GATEWAY_CA\00"
 @network_env = private constant [15 x i8] c"K8S_IR_NETWORK\00"
-@rootless = private constant [9 x i8] c"rootless\00"
+@ebpf = private constant [5 x i8] c"ebpf\00"
 @local = private constant [10 x i8] c"127.0.0.1\00"
 @url = private constant [22 x i8] c"https://127.0.0.1:%d\0A\00"
 @hosts = private constant [6 x i8] c"hosts\00"
 @tls = private constant [4 x i8] c"tls\00"
-@error = private constant [84 x i8] c"Cannot start HTTPS gateway. Check rootless mode, routes, port and TLS credentials.\0A\00"
+@error = private constant [80 x i8] c"Cannot start HTTPS gateway. Check eBPF mode, routes, port and TLS credentials.\0A\00"
 
 @version_key = private constant [14 x i8] c"versionHeader\00"
 @gateway_version_header = global ptr null
@@ -35,13 +35,13 @@ settings:
   %present = and i1 %pair, %m
   br i1 %present, label %load, label %fail
 load:
-  %cmp = call i32 @c_strcmp(ptr %mode, ptr @rootless)
-  %user = icmp eq i32 %cmp, 0
+  %cmp = call i32 @c_strcmp(ptr %mode, ptr @ebpf)
+  %kernel = icmp eq i32 %cmp, 0
   %table = call ptr @c_json_load_file(ptr %path, i64 0, ptr null)
   %map = call ptr @c_json_object_get(ptr %table, ptr @hosts)
   %count = call i64 @c_json_object_size(ptr %map)
   %some = icmp ne i64 %count, 0
-  %ready = and i1 %user, %some
+  %ready = and i1 %kernel, %some
   br i1 %ready, label %policy, label %fail
 policy:
   store ptr %map, ptr @gateway_hosts

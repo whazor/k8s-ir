@@ -17,7 +17,7 @@ SQL = ["//pkg/%s:sql" % pkg for pkg in PACKAGES]
 OBJECTS = ["//cmd/server:object", "//pkg/protobuf:wire"] + [
     "//pkg/%s:objects" % pkg
     for pkg in PACKAGES
-] + [":sql_data", "//pkg/linux:wrappers", "//pkg/network:transport"]
+] + [":sql_data", "//pkg/linux:wrappers"]
 
 genrule(
     name = "embedded",

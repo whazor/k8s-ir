@@ -29,10 +29,9 @@ def deploy(namespace, service, manifests):
 
 
 def enter_cluster_network():
-    pid = os.environ["K8S_IR_PID"]
-    for name in ("user", "net"):
-        with open(f"/proc/{pid}/ns/{name}", "rb") as handle:
-            os.setns(handle.fileno(), 0)
+    (Path(os.environ["K8S_IR_CGROUP"]) / "cgroup.procs").write_text("0")
+    with open(f"/proc/{os.environ['K8S_IR_PID']}/ns/net", "rb") as ns:
+        os.setns(ns.fileno(), 0)
 
 
 if __name__ == "__main__":

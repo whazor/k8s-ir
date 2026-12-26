@@ -123,7 +123,7 @@ static bool snapshot(void) {
         }
     }
     if (rc != SQLITE_DONE || !count) return rc == SQLITE_DONE;
-    if (network_mode != 2) return false;
+    if (service_fd < 0) return false;
     json_t *dns = json_pack("{s:{s:{s:s}}}", "metadata", "labels", "k8s-app", "kube-dns");
     pods[1] = (struct endpoint){dns, get(get(dns, "metadata"), "labels"), NULL, "kube-system"};
     while ((rc = sqlite3_step(sql_identities)) == SQLITE_ROW) {

@@ -23,10 +23,12 @@ def check(rc):
 
 def isolate():
     uid, gid = os.getuid(), os.getgid()
-    os.unshare(os.CLONE_NEWUSER)
-    Path("/proc/self/uid_map").write_text(f"0 {uid} 1")
-    Path("/proc/self/setgroups").write_text("deny")
-    Path("/proc/self/gid_map").write_text(f"0 {gid} 1")
+    # A delegated BPF filesystem belongs to this user namespace.
+    if not os.environ.get("LIBBPF_BPF_TOKEN_PATH"):
+        os.unshare(os.CLONE_NEWUSER)
+        Path("/proc/self/uid_map").write_text(f"0 {uid} 1")
+        Path("/proc/self/setgroups").write_text("deny")
+        Path("/proc/self/gid_map").write_text(f"0 {gid} 1")
     os.unshare(os.CLONE_NEWNS)
     check(libc.mount(None, b"/", None, MS_REC | MS_PRIVATE, None))
 

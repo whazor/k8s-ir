@@ -5,34 +5,26 @@
 ; Each entry begins with the BPF key and value, in network byte order
 ; except the pool count. Keep IPs and resolved target ports paired by index,
 ; since Pods may advertise different numbers for the same named port.
-; The trailing counter is private to the proxy and excluded from map data,
-; comparisons and snapshot copies.
-%route = type { i32, i32, i32, [64 x i32], [64 x i32], i32 }
-@network_mode = external global i32
+%route = type { i32, i32, i32, [64 x i32], [64 x i32] }
 @service_fd = external global i32
 @routes = external constant i8
 @sync_slices = external constant i8
 @slices = internal global ptr null
-@loop = internal global ptr null
 @current = internal global [4096 x %route] zeroinitializer
 @next = internal global [4096 x %route] zeroinitializer
-@listeners = internal global [4096 x ptr] zeroinitializer
 ; Use one 256-entry bank per Service port. Only touch banks in use.
 @high = internal global i32 0
 @query = internal global ptr null
-declare ptr @transport_listen(ptr, ptr)
-declare void @transport_close(ptr, ptr)
 declare i1 @start_dns(ptr, ptr)
 declare i1 @policy_sync(ptr)
 declare void @llvm.memset.p0.i64(ptr, i8, i64, i1 immarg)
 declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1 immarg)
 
 define i1 @network_sync(ptr %db, ptr %base) {
-  %mode = load i32, ptr @network_mode
-  %off = icmp eq i32 %mode, 0
+  %map = load i32, ptr @service_fd
+  %off = icmp slt i32 %map, 0
   br i1 %off, label %done, label %on
 on:
-  store ptr %base, ptr @loop
   %rc = call i32 @c_sqlite3_exec(ptr %db, ptr @init, ptr null, ptr null, ptr null)
   %rc2 = call i32 @c_sqlite3_prepare_v2(ptr %db, ptr @routes, i32 -1, ptr @query, ptr null)
   %rc3 = call i32 @c_sqlite3_prepare_v2(ptr %db, ptr @sync_slices, i32 -1, ptr @slices, ptr null)
@@ -110,8 +102,6 @@ define internal i1 @apply(i32 %i, i32 %fd, i1 %deleting) {
   %cmp = call i32 @c_memcmp(ptr %old, ptr %new, i64 8)
   %rekey = icmp ne i32 %cmp, 0
   %remove = and i1 %had, %rekey
-  %kernel = icmp sge i32 %fd, 0
-  %listener = getelementptr ptr, ptr @listeners, i32 %i
   %prune = and i1 %remove, %deleting
   br i1 %prune, label %delete, label %check
 check:
@@ -119,45 +109,24 @@ check:
   %needed = and i1 %has, %writing
   br i1 %needed, label %compare, label %done
 compare:
-  %diff = call i32 @c_memcmp(ptr %old, ptr %new, i64 ptrtoint (ptr getelementptr (%route, ptr null, i32 0, i32 5) to i64))
+  %diff = call i32 @c_memcmp(ptr %old, ptr %new, i64 ptrtoint (ptr getelementptr (%route, ptr null, i32 1) to i64))
   %same = icmp eq i32 %diff, 0
   br i1 %same, label %done, label %publish
 delete:
-  br i1 %kernel, label %unmap, label %close
-unmap:
   %rc = call i32 @c_bpf_map_delete_elem(i32 %fd, ptr %old)
   %ok = icmp eq i32 %rc, 0
   br i1 %ok, label %clear, label %fail
-close:
-  %l = load ptr, ptr %listener
-  call void @transport_close(ptr %l, ptr %old)
-  store ptr null, ptr %listener
-  br label %clear
 clear:
-  call void @llvm.memset.p0.i64(ptr %old, i8 0, i64 ptrtoint (ptr getelementptr (%route, ptr null, i32 0, i32 5) to i64), i1 false)
+  call void @llvm.memset.p0.i64(ptr %old, i8 0, i64 ptrtoint (ptr getelementptr (%route, ptr null, i32 1) to i64), i1 false)
   br label %done
 publish:
-  br i1 %kernel, label %map, label %proxy
-map:
   %pool = getelementptr i32, ptr %new, i32 2
   %put = call i32 @c_bpf_map_update_elem(i32 %fd, ptr %new, ptr %pool, i64 0)
   %success = icmp eq i32 %put, 0
   br i1 %success, label %copy, label %fail
 copy:
-  call void @llvm.memcpy.p0.p0.i64(ptr %old, ptr %new, i64 ptrtoint (ptr getelementptr (%route, ptr null, i32 0, i32 5) to i64), i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr %old, ptr %new, i64 ptrtoint (ptr getelementptr (%route, ptr null, i32 1) to i64), i1 false)
   br label %done
-proxy:
-  call void @llvm.memcpy.p0.p0.i64(ptr %old, ptr %new, i64 ptrtoint (ptr getelementptr (%route, ptr null, i32 0, i32 5) to i64), i1 false)
-  br i1 %rekey, label %bind, label %done
-bind:
-  %base = load ptr, ptr @loop
-  %sock = call ptr @transport_listen(ptr %base, ptr %old)
-  store ptr %sock, ptr %listener
-  %bound = icmp ne ptr %sock, null
-  br i1 %bound, label %done, label %retry
-retry:
-  call void @llvm.memset.p0.i64(ptr %old, i8 0, i64 ptrtoint (ptr getelementptr (%route, ptr null, i32 0, i32 5) to i64), i1 false)
-  br label %fail
 fail:
   ret i1 false
 done:
@@ -165,7 +134,7 @@ done:
 }
 
 ; Recompute a snapshot after committed writes. Only changed entries cause
-; map updates or listener changes. Existing TCP sessions stay on their peer.
+; BPF map updates. Existing TCP sessions stay on their peer.
 define void @refresh_services(ptr %db) {
   %secure = call i1 @policy_sync(ptr %db)
   br i1 %secure, label %proceed, label %fail

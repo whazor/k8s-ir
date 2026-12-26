@@ -77,12 +77,11 @@ def png():
 def probe(server, ml):
     enter_network(os.environ["K8S_IR_PID"])
     state = json.load(sys.stdin)
-    if "expected_peer" in state:
-        # A connect4 rewrite exposes the selected Pod as the actual peer.
-        with create_connection((server, 2283), timeout=5) as conn:
-            peer = conn.getpeername()
-            assert peer == (state["expected_peer"], 2283), peer
-            print("eBPF", server, "->", peer[0], file=sys.stderr, flush=True)
+    # A connect4 rewrite exposes the selected Pod as the actual peer.
+    with create_connection((server, 2283), timeout=5) as conn:
+        peer = conn.getpeername()
+        assert peer == (state["expected_peer"], 2283), peer
+        print("eBPF", server, "->", peer[0], file=sys.stderr, flush=True)
     headers = {"Content-Type": "application/json"}
 
     def request(path, data=None, endpoint=(server, 2283)):
@@ -150,9 +149,8 @@ def exercise(tmp, host, procs):
 
     def verify():
         try:
-            if os.environ.get("K8S_IR_NETWORK") == "ebpf":
-                name = pod("media", "immich-server")["name"]
-                state["expected_peer"] = api("/api/v1/namespaces/media/pods/" + name)["status"]["podIP"]
+            name = pod("media", "immich-server")["name"]
+            state["expected_peer"] = api("/api/v1/namespaces/media/pods/" + name)["status"]["podIP"]
             state["asset"] = subprocess.check_output(
                 [sys.executable, "-B", __file__, *ips], input=json.dumps(state), text=True,
                 timeout=90 if state.get("benchmark") else 20).strip()

@@ -14,9 +14,9 @@ from client import Client
 
 def enter_network():
     # The controller polls the instance manager over the private Pod network.
-    for name in ("user", "net"):
-        with open(f"/proc/{os.environ['K8S_IR_PID']}/ns/{name}", "rb") as ns:
-            os.setns(ns.fileno(), 0)
+    (Path(os.environ["K8S_IR_CGROUP"]) / "cgroup.procs").write_text("0")
+    with open(f"/proc/{os.environ['K8S_IR_PID']}/ns/net", "rb") as ns:
+        os.setns(ns.fileno(), 0)
 
 
 config = json.loads(Path(os.environ["KUBECONFIG"]).read_text())

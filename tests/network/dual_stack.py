@@ -11,7 +11,7 @@ import time
 
 from cluster import running_server
 
-server, busybox, _ = sys.argv[1:]
+server, busybox = sys.argv[1:]
 tmp = Path(os.environ["TEST_TMPDIR"])
 root = tmp / "rootfs"
 for d in ("dev", "proc", "bin", "etc"):
@@ -44,8 +44,6 @@ def api(path, body=None, method=None, status=(200, 201)):
 
 
 def pod(ns, name, seconds):
-    if mode == "ebpf":
-        seconds += 100
     bundle(seconds)
     url = f"/api/v1/namespaces/{ns}/pods"
     ports = [{"name": "echo", "containerPort": 8080, "protocol": "UDP"}]
@@ -67,15 +65,13 @@ def pod(ns, name, seconds):
 def inside(pid):
     with open("/proc/self/ns/net", "rb", buffering=0) as orig:
         try:
-            if mode == "ebpf":
-                Path(os.environ["K8S_IR_CGROUP"], "cgroup.procs").write_text("0")
+            Path(os.environ["K8S_IR_CGROUP"], "cgroup.procs").write_text("0")
             with open(f"/proc/{pid}/ns/net", "rb", buffering=0) as ns:
                 os.setns(ns.fileno())
             yield
         finally:
             os.setns(orig.fileno())
-            if mode == "ebpf":
-                Path("/sys/fs/cgroup/cgroup.procs").write_text("0")
+            Path("/sys/fs/cgroup/cgroup.procs").write_text("0")
 
 
 def sock(ip, kind):
@@ -116,7 +112,7 @@ def check():
             assert result.endswith(expected), result
 
     def probe(ip, port, udp, allowed=True, connected=False):
-        print(mode, ip, port, "UDP" if udp else "TCP", "allow" if allowed else "deny", flush=True)
+        print("ebpf", ip, port, "UDP" if udp else "TCP", "allow" if allowed else "deny", flush=True)
         index = int(":" in ip and not ip.startswith("::ffff:"))
         kind = socket.SOCK_DGRAM if udp else socket.SOCK_STREAM
         with inside(dst), sock(ips[index], kind) as listener:
@@ -158,9 +154,6 @@ def check():
     probe("::ffff:" + vip["clusterIPs"][0], 80, False)
     rules = "/apis/networking.k8s.io/v1/namespaces/default/networkpolicies"
     deny = {"metadata": {"name": "isolate"}, "spec": {"podSelector": {}}}
-    if mode == "rootless":
-        api(rules, deny, status=(403,))
-        return
     for rule in [{"from": [{}]}, {"ports": [{"port": 80, "protocol": "SCTP"}]},
                  {"from": [{"ipBlock": {"cidr": "fd42::/64", "except": ["10.0.0.0/8"]}}]}]:
         api(rules, {"metadata": {"name": "invalid"}, "spec": {"podSelector": {}, "ingress": [rule]}},
@@ -204,9 +197,8 @@ def check():
     probe(ips[0], 8080, False)
 
 
-for mode in ("rootless", "ebpf"):
-    bundle(1)
-    with running_server(server, dict(os.environ, K8S_IR_NETWORK=mode, K8S_IR_BUNDLE=str(tmp))) as (_, url):
-        client = http.client.HTTPConnection(url.split("//")[1], timeout=10)
-        check()
-        client.close()
+bundle(1)
+with running_server(server, dict(os.environ, K8S_IR_NETWORK="ebpf", K8S_IR_BUNDLE=str(tmp))) as (_, url):
+    client = http.client.HTTPConnection(url.split("//")[1], timeout=10)
+    check()
+    client.close()

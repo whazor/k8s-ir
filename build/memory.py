@@ -20,7 +20,11 @@ def resources(stack, bundle, root, bind, plan):
     store.mkdir()
     runtime = root / "runtime"
     runtime.mkdir()
+    # The launcher exposes just this service's cgroup namespace.
     bind("/sys/fs/cgroup", "/sys/fs/cgroup")
+    for path in ("/sys/fs/cgroup/cgroup.procs", "/sys/fs/cgroup/pods/cgroup.procs"):
+        bind(path, path, writable=True)
+    bind("/sys/fs/bpf", "/sys/fs/bpf")
     (runtime / "scratch").mkdir()
     catalog = {}
     seen = set()
@@ -86,9 +90,20 @@ def container(server, kubectl, script, parent, output, *data):
         bind(script, "/step" + Path(script).suffix)
         for path in data:
             bind(path, "/data/" + Path(path).name)
+        delegated = False
         if branch := os.environ.get("K8S_IR_BRANCH"):
             plan = json.loads(Path(branch).read_text())
             if plan["images"]:
+                # Stay in the token owner namespace. Never grant these capabilities
+                # in the initial user namespace or bind the host cgroup tree.
+                mapping = Path("/proc/self/uid_map").read_text().split()
+                if not (os.getuid() == 0 and len(mapping) == 3 and mapping[0] == "0"
+                        and int(mapping[1]) > 0 and mapping[2] == "1"
+                        and os.environ.get("LIBBPF_BPF_TOKEN_PATH") == "/sys/fs/bpf"
+                        and os.environ.get("K8S_IR_CGROUP") == "/sys/fs/cgroup/pods"
+                        and Path("/proc/self/cgroup").read_text().strip() == "0::/"):
+                    sys.exit("Image restores require the dev/bpf-token/run launcher")
+                delegated = True
                 resources(stack, bundle, root, bind, plan)
 
         credentials = []
@@ -98,10 +113,12 @@ def container(server, kubectl, script, parent, output, *data):
             bind(Path(__file__).with_name("cluster.py"), "/data/cluster.py")
             credentials = [key + "=" + os.environ[key] for key in ("K8S_IR_USERS", "K8S_IR_OPENSSL")]
 
-        # These capabilities apply only in the container's new user namespace.
-        # CRIU restores the capability bounding set. SETFCAP permits the
-        # rootless network's nested UID 0 mapping on Linux 5.12 and later.
-        caps = ["CAP_CHECKPOINT_RESTORE", "CAP_SYS_PTRACE", "CAP_NET_ADMIN", "CAP_SETPCAP", "CAP_SETFCAP"]
+        # CRIU saves the bounding set at capture. The restored server must
+        # be able to create Pod namespaces and attach its delegated hooks.
+        caps = ["CAP_CHECKPOINT_RESTORE", "CAP_SYS_PTRACE", "CAP_NET_ADMIN", "CAP_SETPCAP",
+                "CAP_SETFCAP", "CAP_SYS_ADMIN", "CAP_BPF", "CAP_PERFMON", "CAP_SETUID", "CAP_SETGID"]
+        if delegated:
+            credentials.append("K8S_IR_CGROUP=/sys/fs/cgroup/pods")
         config = {
             "ociVersion": "1.0.2",
             "root": {"path": "rootfs"},
@@ -122,6 +139,9 @@ def container(server, kubectl, script, parent, output, *data):
                 "gidMappings": [{"containerID": 0, "hostID": os.getgid(), "size": 1}],
             },
         }
+        if delegated:
+            config["linux"]["namespaces"].remove({"type": "user"})
+            del config["linux"]["uidMappings"], config["linux"]["gidMappings"]
         (bundle / "config.json").write_text(json.dumps(config))
         result = subprocess.run(["crun", "--root", str(bundle / "run"), "--cgroup-manager=disabled",
                                  "run", "fixture"], cwd=bundle)
@@ -180,7 +200,9 @@ def inside(script, mode, *args):
         # Keep the saved PID clear of CRIU's own restore process.
         subprocess.run(["true"], check=True)
         proc = subprocess.Popen(["/server", "18891"], start_new_session=True,
-                                env={"K8S_IR_CHECKPOINT": "1", "PATH": os.environ["PATH"]},
+                                env={"K8S_IR_CHECKPOINT": "1", "PATH": os.environ["PATH"],
+                                     "K8S_IR_CGROUP": "/sys/fs/cgroup/pods",
+                                     "LIBBPF_BPF_TOKEN_PATH": "/sys/fs/bpf"},
                                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=open("/state/server.log", "ab"))
         pid = proc.pid
 

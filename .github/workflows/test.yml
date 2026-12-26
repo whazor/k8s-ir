@@ -37,9 +37,13 @@ jobs:
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           trap 'sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns="$original"' EXIT
           bazel test --repo_env=K8S_IR_TOOLCHAIN=nix --jobs=2 --test_output=errors --define DEB_VERSION="$version" \
-            //:smoke //:access //tests/api:controller_api //:workloads //tests/network:rootless \
-            //tests/network:gateway //tests/network:relay //tests/runtime:local_image \
-            //tests/network:catalog_root //:gitops //packaging:apt
+            //:smoke //:access //tests/api:controller_api //tests/network:relay \
+            //tests/network:catalog_root //tests/network:ebpf //tests/network:dual_stack //packaging:apt
+          cargo build --locked --jobs 2 --manifest-path dev/bpf-token/Cargo.toml
+          bazel test --repo_env=K8S_IR_TOOLCHAIN=nix --jobs=2 --test_output=errors \
+            --define DEB_VERSION="$version" --run_under="$PWD/dev/bpf-token/run" \
+            --define K8S_IR_BPF_LAUNCHER="$PWD/dev/bpf-token/run" \
+            //:workloads //:runtime //tests/volume:branches //tests/network:gateway //tests/runtime:local_image //:gitops
           bash packaging/action.sh "$RUNNER_TEMP/release"
           echo "path=$RUNNER_TEMP/release/k8s-ir_${version}_amd64.tar.gz" >> "$GITHUB_OUTPUT"
       - name: Verify signed APT installation on Ubuntu
@@ -50,8 +54,13 @@ jobs:
           image: registry.k8s.io/e2e-test-images/busybox:1.37.0-1
       - name: Verify the bundled Action with kubectl
         run: |
-          kubectl create deployment canary --image=registry.k8s.io/e2e-test-images/busybox:1.37.0-1 -- sleep 60
+          image=registry.k8s.io/e2e-test-images/busybox:1.37.0-1
+          kubectl create deployment canary --image="$image" -- /bin/busybox httpd -f -p 8080 -h /etc
+          kubectl expose deployment canary --port=80 --target-port=8080
           kubectl wait --for=condition=Ready pod -l app=canary --timeout=45s
+          kubectl run probe --restart=Never --image="$image" --command -- /bin/busybox wget -T 5 -qO- http://canary/resolv.conf
+          kubectl wait --for=jsonpath='{.status.phase}'=Succeeded pod/probe --timeout=30s
+          kubectl logs probe | grep -F 'nameserver 10.42.0.1'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release

@@ -127,8 +127,6 @@ int_macro WIFEXITED
 int_macro WTERMSIG
 unshare
 setns
-getuid
-getgid
 getpid
 write
 snprintf
@@ -146,7 +144,6 @@ bpf_object__find_map_fd_by_name
 bpf_map_update_elem
 bpf_map_delete_elem
 evconnlistener_new_bind
-evconnlistener_free
 bufferevent_socket_new
 bufferevent_socket_connect
 bufferevent_setcb
@@ -159,7 +156,6 @@ bufferevent_disable
 bufferevent_setwatermark
 evbuffer_add_buffer
 calloc
-constant CLONE_NEWUSER
 constant CLONE_NEWNET
 constant O_WRONLY
 constant O_CLOEXEC
@@ -167,7 +163,6 @@ constant O_DIRECTORY
 constant R_OK
 constant AF_INET
 constant LEV_OPT_CLOSE_ON_FREE
-constant LEV_OPT_REUSEABLE
 constant LEV_OPT_CLOSE_ON_EXEC
 constant BEV_OPT_CLOSE_ON_FREE
 constant BEV_EVENT_CONNECTED

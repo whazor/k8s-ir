@@ -39,7 +39,7 @@ extern struct rule *rules;
 extern size_t count;
 extern struct event_base *loop;
 extern sqlite3_stmt *sql_policies, *sql_identities, *sql_credentials;
-extern int network_mode;
+extern int service_fd;
 bool grants_init(void);
 bool may_resolve(unsigned, const char *);
 bool fields(json_t *, const char *);

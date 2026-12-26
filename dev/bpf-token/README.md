@@ -1,23 +1,37 @@
-# Check Pod networks under the Bazel Linux sandbox
+# Run Pods with BPF tokens
 
-## Rootless tests
+The server and Pods run as the calling Linux user. Each launch gets its own user namespace,
+private mounts and delegated cgroup v2 subtree. The launcher passes a fresh BPF filesystem
+context to the Rust helper over a socket. Only the helper needs root for BPF delegation.
+The server uses libbpf to create a token in the namespace that owns that filesystem.
+It attaches the Service and policy hooks to the empty `pods` child cgroup.
 
-Use the system toolchain on Linux with Python 3.12 or later and user namespaces enabled.
-Run this command from the repository root.
+## Run on a disposable systemd runner
 
-```sh
-timeout 30m bazel test --jobs=1 --nocache_test_results --test_output=all \
-  --modify_execution_info=TestRunner=-no-sandbox --strategy=TestRunner=linux-sandbox \
-  --sandbox_default_allow_network=false \
-  --test_env=K8S_IR_OUTER_NET="$(readlink /proc/self/ns/net)" \
-  --run_under="$PWD/dev/linux-sandbox" \
-  //tests/network:rootless //tests/catalog:siblings //tests/runtime:workloads
+Use trusted code on a disposable Linux runner with passwordless sudo, systemd,
+Python 3.12+, user namespaces, token-aware libbpf and kernel support for BPF tokens.
+The Ubuntu GitHub Action builds the helper and provides its own libbpf.
+
+```bash
+cargo build --locked --jobs 2 --manifest-path dev/bpf-token/Cargo.toml
+bazel test --jobs=2 --run_under="$PWD/dev/bpf-token/run" //:workloads //tests/network:gateway
 ```
 
-The wrapper rejects a shared network namespace or any interface other than loopback.
-If Bazel hides the control group filesystem, the wrapper mounts it read-only in a private namespace.
+For an existing prepared image store, run
+`K8S_IR_IMAGES="$work/images" dev/bpf-token/run bazel-bin/k8s-ir`.
+The wrapper uses sudo to create a transient systemd service as the caller with
+`Delegate=yes`. Its broker invokes `sudo -n bpf-token delegate` once and exits.
+The command sees UID 0 inside its namespace, mapped to your unprivileged host UID.
+Use `K8S_IR_TOKEN_HELPER` to select an absolute path to a trusted build of the helper.
 
-## Optional token test
+For Bazel tests with volume recipes, also wrap the build actions that run Pods.
+
+```bash
+bazel test --jobs=2 --run_under="$PWD/dev/bpf-token/run" \
+  --define K8S_IR_BPF_LAUNCHER="$PWD/dev/bpf-token/run" //:volume_graph
+```
+
+## Verify delegation in a guest
 
 The default `//tests/network:ebpf` test runs in a disposable Linux guest.
 To exercise Berkeley Packet Filter (BPF) tokens, supply two trusted binaries from the same x86-64 Linux host.
@@ -41,7 +55,7 @@ The launcher then keeps one local server alive while two fresh sandboxes each ru
 
 ## Trust limits
 
-Use only trusted guest code. Never install the helper with setuid or file capabilities.
+Use only trusted jobs and images. Anyone who can replace the helper can execute code as root. Never install the helper with setuid or file capabilities.
 The guest launcher runs the helper once per new BPF filesystem context.
 The policy limits commands, map types, program types and attach types.
 It cannot select a specific program or control group.

@@ -26,8 +26,7 @@ k8s_test(
     timeout = "long",
 )
 
-# Both network modes boot the same read-only base. Keep changes to the
-# server, test and manifests in the small initrd so they don't rebuild it.
+# Keep the server, test and manifests in the initrd to reuse the read-only disk.
 genrule(
     name = "vm_disk",
     srcs = [
@@ -50,10 +49,10 @@ genrule(
     tags = ["manual", "local", "no-remote"],
 )
 
-[sh_test(
-    name = mode + "_vm",
+sh_test(
+    name = "ebpf_vm",
     srcs = ["vm.sh"],
-    args = [mode, "$(location @net_vm//:vm.env)", "$(location :vm_disk)", "$(location //:server)", BUSYBOX + "/bin/busybox"],
+    args = ["$(location @net_vm//:vm.env)", "$(location :vm_disk)", "$(location //:server)", BUSYBOX + "/bin/busybox"],
     data = [
         ":vm_disk",
         "//:server",
@@ -66,4 +65,4 @@ genrule(
     env = {"PATH": TEST_PATH},
     tags = ["manual", "local", "exclusive"],
     timeout = "long",
-) for mode in ["rootless", "ebpf"]]
+)

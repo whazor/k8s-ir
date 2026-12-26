@@ -1,16 +1,28 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+if [[ -z "${K8S_IR_CGROUP:-}" && "${1:-}" != --token ]]; then
+  echo "Use ./dev/start --token on a trusted disposable runner or set K8S_IR_CGROUP. See dev/bpf-token/README.md" >&2
+  exit 1
+fi
 timeout 30m bazel build //:server //:kubectl
 mkdir -p .direnv
 images="${K8S_IR_IMAGES:-$PWD/.direnv/images}"
 if [[ -z "${K8S_IR_IMAGES:-}" && ! -s "$images/catalog.json" ]]; then
   timeout 30m bazel run //tools/oci:prepare -- "$images"
 fi
-bgjob add k8s-ir -- env K8S_IR_IMAGES="$images" K8S_IR_NETWORK="${K8S_IR_NETWORK:-rootless}" \
+bgjob add k8s-ir -- env K8S_IR_IMAGES="$images" K8S_IR_NETWORK=ebpf \
   K8S_IR_CGROUP="${K8S_IR_CGROUP:-}" bash -ec '
   port="$(localhttp k8s-ir)"
   sed "s/:PORT/:$port/" dev/kubeconfig.in > .direnv/kubeconfig.tmp
   mv .direnv/kubeconfig.tmp .direnv/kubeconfig
-  exec ./bazel-bin/k8s-ir "$port"
-'
+  if [[ "$1" == --token ]]; then
+    export K8S_IR_UNIT="k8s-ir-dev-$$.service"
+    stop_cluster() { sudo -n systemctl stop "$K8S_IR_UNIT"; }
+    trap stop_cluster INT TERM
+    ./dev/bpf-token/run ./bazel-bin/k8s-ir "$port" &
+    wait "$!"
+  else
+    exec ./bazel-bin/k8s-ir "$port"
+  fi
+' bash "${1:-}"

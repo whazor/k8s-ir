@@ -4,7 +4,7 @@ load("//build:state.bzl", "k8s_native_image")
 exports_files(["vm.sh"], visibility = ["//tests/cilium:__pkg__"])
 load("//build:k8s_ir.bzl", "k8s_ir_process_test")
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
-load("@tools//:paths.bzl", "BPF", "BUSYBOX", "BUSYBOX_BIN", "CLANG", "CRUN", "EVENT", "EVENT_DEV", "IP", "OPENSSL", "PYTHON", "TEST_PATH", "YAML_PATH")
+load("@tools//:paths.bzl", "BPF", "BUSYBOX", "CLANG", "CRUN", "EVENT", "EVENT_DEV", "IP", "OPENSSL", "PYTHON", "TEST_PATH", "YAML_PATH")
 
 genrule(
     name = "relay_fixture",
@@ -31,12 +31,6 @@ sh_test(
     size = "small",
     env = {"PATH": TEST_PATH},
     tags = ["local"],
-)
-
-k8s_ir_process_test(
-    name = "rootless",
-    src = "check.py",
-    args = [BUSYBOX_BIN, "rootless"],
 )
 
 sh_test(

@@ -64,16 +64,11 @@ def prepare(image, bundle):
                    {"type": "proc", "source": "proc", "destination": "/proc",
                     "options": ["nosuid", "nodev", "noexec"]}],
         "linux": {
-            "namespaces": [{"type": t} for t in ("user", "pid", "mount", "network", "ipc", "uts")],
-            "uidMappings": [{"containerID": 0, "hostID": os.getuid(), "size": 1}],
-            "gidMappings": [{"containerID": 0, "hostID": os.getgid(), "size": 1}],
+            "namespaces": [{"type": t} for t in ("user", "pid", "mount", "ipc", "uts")],
+            "uidMappings": [{"containerID": 0, "hostID": 0, "size": 1}],
+            "gidMappings": [{"containerID": 0, "hostID": 0, "size": 1}],
         },
     }
-    (bundle / "config.json").write_text(json.dumps(spec))
-    # The launcher enters the Pod network before crun, as cluster uid and gid 0.
-    linux = spec["linux"]
-    linux["namespaces"] = [ns for ns in linux["namespaces"] if ns["type"] != "network"]
-    linux["uidMappings"][0]["hostID"] = linux["gidMappings"][0]["hostID"] = 0
     resolver = bundle.absolute() / "resolv.conf"
     resolver.write_text("nameserver 10.42.0.1\noptions attempts:1 timeout:2\n")
     spec["mounts"].append({"type": "bind", "source": str(resolver), "destination": "/etc/resolv.conf",

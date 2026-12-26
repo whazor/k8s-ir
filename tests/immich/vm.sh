@@ -1,12 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
-mode="$1"
-source "$2"
+source "$1"
 root="$TEST_TMPDIR/initramfs"
 mkdir -p "$root"/{bin,dev,new,stage/tests/{cluster-template,immich}}
-cp -L "$5" "$root/bin/busybox"
+cp -L "$4" "$root/bin/busybox"
 ln -s busybox "$root/bin/sh"
-cp -L "$4" "$root/stage/server"
+cp -L "$3" "$root/stage/server"
 cp build/cluster.py "$root/stage/"
 cp tests/cluster-template/{gitops,serve}.py "$root/stage/tests/cluster-template/"
 cp tests/immich/{*.yaml,immich_test.py,measure.py} "$root/stage/tests/immich/"
@@ -48,7 +47,7 @@ mount -t devtmpfs dev /dev
 mount -t cgroup2 none /sys/fs/cgroup
 ip link set lo up
 chown -Rh 0:0 /store
-export K8S_IR_NETWORK=$mode
+export K8S_IR_NETWORK=ebpf
 export K8S_IR_CGROUP=/sys/fs/cgroup/k8s-ir
 mkdir "\$K8S_IR_CGROUP"
 export GIT_EXEC_PATH=$guest_git/libexec/git-core
@@ -68,6 +67,6 @@ chmod +x "$root/init" "$root/stage/guest"
 TMPDIR="$TEST_TMPDIR" timeout 360 "$qemu" -accel kvm -cpu host -smp 2 -m 8192 \
     -nodefaults -display none -serial stdio -nic none -no-reboot \
     -kernel "$kernel" -initrd "$TEST_TMPDIR/initrd" \
-    -drive "file=$3,if=virtio,format=raw,snapshot=on" \
+    -drive "file=$2,if=virtio,format=raw,snapshot=on" \
     -append 'console=ttyS0 rdinit=/init panic=-1 quiet' | tee "$TEST_TMPDIR/console"
 grep -q '^IMMICH_VM_PASS' "$TEST_TMPDIR/console"

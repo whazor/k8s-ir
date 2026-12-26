@@ -1,4 +1,4 @@
-; User-space fallback. A connection owns two bufferevents. Their callbacks
+; TCP relay for the policy gateway. A connection owns two bufferevents. Their callbacks
 ; share an EOF bitmask and stop reading while the other output is full.
 
 @nodelay = private constant i32 1
@@ -16,46 +16,6 @@ define void @network_address(ptr %sa, i64 %size, i32 %ip, i32 %port) {
   %p = call ptr @c_sockaddr_in_sin_port(ptr %sa)
   %p16 = trunc i32 %port to i16
   store i16 %p16, ptr %p
-  ret void
-}
-
-define ptr @proxy_listen(ptr %base, ptr %route) {
-  %n = call i64 @c_size_sockaddr_in()
-  %len = trunc i64 %n to i32
-  %sa = alloca i8, i64 %n, align 16
-  %ip = load i32, ptr %route
-  %pp = getelementptr i32, ptr %route, i32 1
-  %port = load i32, ptr %pp
-  call void @network_address(ptr %sa, i64 %n, i32 %ip, i32 %port)
-  %a = call i32 @c_LEV_OPT_CLOSE_ON_FREE()
-  %b = call i32 @c_LEV_OPT_REUSEABLE()
-  %c = call i32 @c_LEV_OPT_CLOSE_ON_EXEC()
-  %ab = or i32 %a, %b
-  %flags = or i32 %ab, %c
-  %listener = call ptr @c_evconnlistener_new_bind(ptr %base, ptr @accept_tcp, ptr %route, i32 %flags, i32 128, ptr %sa, i32 %len)
-  ret ptr %listener
-}
-
-define internal void @accept_tcp(ptr %listener, i32 %fd, ptr %remote, i32 %length, ptr %route) {
-  %base = call ptr @c_evconnlistener_get_base(ptr %listener)
-  ; Cursor follows the key, count and two parallel 64-entry arrays.
-  %cursor = getelementptr i32, ptr %route, i32 131
-  %seq = load i32, ptr %cursor
-  %next = add i32 %seq, 1
-  store i32 %next, ptr %cursor
-  %np = getelementptr i32, ptr %route, i32 2
-  %count = load i32, ptr %np
-  %which = urem i32 %seq, %count
-  %offset = add i32 %which, 3
-  %dest = getelementptr i32, ptr %route, i32 %offset
-  %ip = load i32, ptr %dest
-  %pp = getelementptr i32, ptr %dest, i32 64
-  %port = load i32, ptr %pp
-  %n = call i64 @c_size_sockaddr_in()
-  %len = trunc i64 %n to i32
-  %sa = alloca i8, i64 %n, align 16
-  call void @network_address(ptr %sa, i64 %n, i32 %ip, i32 %port)
-  call void @relay_tcp(ptr %base, i32 %fd, i32 -1, ptr %sa, i32 %len)
   ret void
 }
 

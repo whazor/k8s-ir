@@ -198,7 +198,7 @@ void admit(sqlite3_context *ctx, int n, sqlite3_value **v) {
         status = 422;
     else if (policy) {
         json_t *spec = get(doc, "spec"), *specs = get(doc, "specs"), *s;
-        if (network_mode != 2 || (user && strcmp(user, "system:admin")))
+        if (service_fd < 0 || (user && strcmp(user, "system:admin")))
             status = 403;
         else if (standard) {
             if (specs || !valid_network_policy(spec)) status = 422;

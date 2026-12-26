@@ -206,8 +206,13 @@ def _volume_impl(ctx):
         arguments = ["-B", ctx.file._worker.path, params]
         tools = [ctx.file._worker, ctx.file._volume, ctx.file._overlay, ctx.file._cluster]
         requirements.update({"supports-workers": "1", "requires-worker-protocol": "json"})
+    # --run_under only wraps tests. Volume recipes are build actions.
+    launcher = ctx.var.get("K8S_IR_BPF_LAUNCHER") if ctx.file.src or ctx.attr.command else None
+    if launcher:
+        requirements["no-sandbox"] = "1"
+        arguments = [args[0]] + arguments
     ctx.actions.run(
-        executable = args[0],
+        executable = launcher or args[0],
         arguments = arguments,
         tools = tools,
         inputs = depset(inputs),

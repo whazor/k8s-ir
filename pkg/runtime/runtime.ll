@@ -24,7 +24,6 @@ declare void @exec_hook(ptr, i32, ptr)
 @hard_signal = private constant [5 x i8] c"KILL\00"
 @stop_name = private constant [5 x i8] c"stop\00"
 @image = internal global [4096 x i8] zeroinitializer
-@network_mode = external global i32
 @config = private constant [22 x i8] c"--config=network.json\00"
 declare i1 @pod_network(i32)
 declare i1 @enter_network(i32)
@@ -81,11 +80,8 @@ spawn:
   %pinptr = getelementptr ptr, ptr %args, i64 7
   %pinval = load ptr, ptr %pinptr
   %pins = call ptr @c_sqlite3_value_text(ptr %pinval)
-  %mode = load i32, ptr @network_mode
-  %off = icmp eq i32 %mode, 0
   %allocated = icmp ne i32 %slot, 0
-  %ready = or i1 %off, %allocated
-  br i1 %ready, label %fork, label %reject
+  br i1 %allocated, label %fork, label %reject
 fork:
   %pid = call i32 @c_fork()
   %child = icmp eq i32 %pid, 0
@@ -100,8 +96,6 @@ exec:
   %readonly = call i32 @c_O_RDONLY()
   %stdin = call i32 @c_open(ptr @null, i32 %readonly)
   call i32 @c_dup2(i32 %stdin, i32 0)
-  br i1 %off, label %isolated, label %setup
-setup:
   %own = icmp eq i32 %netfd, 0
   br i1 %own, label %single, label %shared
 shared:
@@ -124,10 +118,6 @@ connected:
   %id = getelementptr ptr, ptr %argsv, i64 6
   store ptr %uid, ptr %id
   call i32 @c_execv(ptr @crun, ptr %argsv)
-  br label %fail
-isolated:
-  call i32 @c_execl(ptr @crun, ptr @crun, ptr @root, ptr @state,
-                                  ptr @nocgroup, ptr @run, ptr %uid, ptr null)
   br label %fail
 fail:
   call void @c__exit(i32 127)

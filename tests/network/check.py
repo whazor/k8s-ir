@@ -8,7 +8,7 @@ import time
 
 from cluster import running_server
 
-server, busybox, mode = sys.argv[1:]
+server, busybox = sys.argv[1:]
 tmp = Path(os.environ["TEST_TMPDIR"])
 image = "nix:0/network-test"
 pods = "/api/v1/namespaces/default/pods"
@@ -33,9 +33,9 @@ def bundle(script):
                      "gidMappings":[{"hostID":0,"containerID":0,"size":1}]}}
     (tmp / "network.json").write_text(json.dumps(spec))
 
-env = dict(os.environ, K8S_IR_NETWORK=mode, K8S_IR_BUNDLE=str(tmp))
+env = dict(os.environ, K8S_IR_NETWORK="ebpf", K8S_IR_BUNDLE=str(tmp))
 bundle("exit 1")
-if mode == "rootless":
+if not os.environ.get("LIBBPF_BPF_TOKEN_PATH"):
     def rejected(message, **options):
         result = subprocess.run([server], env=dict(os.environ, **options), capture_output=True, timeout=4)
         assert result.returncode == 1 and not result.stdout and message in result.stderr, result
@@ -50,9 +50,8 @@ if mode == "rootless":
     catalog.write_text("{")
     rejected(b"malformed JSON", **images)
     catalog.write_text("{}")
-    rejected(b"rootless or ebpf", **images)
-    rejected(b"rootless or ebpf", **images, K8S_IR_NETWORK="isolated")
-    for invalid in ("invalid", "ebpf"):
+    rejected(b"network setup failed", **images, K8S_IR_NETWORK="rootless")
+    for invalid in ("isolated", "invalid", "ebpf"):
         result = subprocess.run([server], env=dict(env, K8S_IR_NETWORK=invalid, K8S_IR_CGROUP=""),
                                 capture_output=True, timeout=4)
         assert result.returncode == 1 and not result.stdout and b"network setup failed" in result.stderr
@@ -142,7 +141,7 @@ with running_server(server, env) as (_, url):
     bundle('test "$(busybox wget -T 2 -qO- http://web:8000/)" = green')
     pod("remaining")
     completed("remaining")
-    # Reordering ports must remove old listeners/map keys before rebinding.
+    # Reordering ports must remove old map keys before rebinding.
     ports = [{"name": "one", "port": 8000, "targetPort": "http"},
              {"name": "two", "port": 8001, "targetPort": "http"}]
     for index, order in enumerate((ports, ports[::-1])):

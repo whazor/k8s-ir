@@ -10,7 +10,7 @@ from pathlib import Path
 from cluster import running_server
 from pod import external, inside, query, request, serve
 
-server, busybox, mode = sys.argv[1:]
+server, busybox = sys.argv[1:]
 case, manifests, actions = json.loads(Path("/fixture.json").read_text())
 print("Policy case", case, flush=True)
 tmp = Path(os.environ["TEST_TMPDIR"])
@@ -282,7 +282,7 @@ def run():
         raise AssertionError(case)
 
 
-env = dict(os.environ, K8S_IR_NETWORK=mode, K8S_IR_BUNDLE=str(tmp))
+env = dict(os.environ, K8S_IR_NETWORK="ebpf", K8S_IR_BUNDLE=str(tmp))
 if case in ("egress", "client_egress_to_fqdns"):
     external()
     env["K8S_IR_EGRESS"] = json.dumps(

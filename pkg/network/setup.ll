@@ -1,8 +1,6 @@
 declare i1 @policy_attach(ptr, i32)
 declare i1 @policy_identity(i32)
 @mode = private constant [15 x i8] c"K8S_IR_NETWORK\00"
-@isolated = private constant [9 x i8] c"isolated\00"
-@rootless = private constant [9 x i8] c"rootless\00"
 @ebpf = private constant [5 x i8] c"ebpf\00"
 @cg = private constant [14 x i8] c"K8S_IR_CGROUP\00"
 @procs = private constant [13 x i8] c"cgroup.procs\00"
@@ -16,11 +14,6 @@ declare i1 @policy_identity(i32)
 @bundle_env = private constant [14 x i8] c"K8S_IR_BUNDLE\00"
 @netns = private constant [18 x i8] c"/proc/self/ns/net\00"
 @first_port = private constant [46 x i8] c"/proc/sys/net/ipv4/ip_unprivileged_port_start\00"
-@uid = private constant [19 x i8] c"/proc/self/uid_map\00"
-@gid = private constant [19 x i8] c"/proc/self/gid_map\00"
-@groups = private constant [21 x i8] c"/proc/self/setgroups\00"
-@deny = private constant [5 x i8] c"deny\00"
-@mapping = private constant [8 x i8] c"0 %d 1\0A\00"
 @join = private constant [2 x i8] c"0\00"
 ; Keep neighbor entries valid when a Pod IP is reused and when a bridge
 ; peer is removed. The final byte is the allocated Pod address slot.
@@ -29,14 +22,14 @@ declare i1 @policy_identity(i32)
 @peer = private constant [29 x i8] c"link set ir%d master ir0 up\0A\00"
 @errmsg = private constant [44 x i8] c"network setup failed for K8S_IR_NETWORK=%s\0A\00"
 
+@need_cgroup = private constant [50 x i8] c"Set K8S_IR_CGROUP to an empty cgroup v2 subtree.\0A\00"
 @ip = external constant i8
 @connect4_elf = external constant i8
 @connect4_len = external constant i64
-@network_mode = global i32 0
 @catalog = external global i1
 declare i1 @catalog_writable()
 @catalog_error = private constant [150 x i8] c"K8S_IR_IMAGES is not writable in the runtime namespace. Prepare the catalog and run the server as the same user. Check parent directory permissions.\0A\00"
-@mode_error = private constant [56 x i8] c"K8S_IR_IMAGES requires K8S_IR_NETWORK=rootless or ebpf\0A\00"
+@gateway_hosts = external global ptr
 
 @service_fd = global i32 -1
 @cgroup = internal global i32 -1
@@ -96,33 +89,15 @@ define internal i1 @write_file(i32 %dir, ptr %path, ptr %text) {
   ret i1 %ok
 }
 
-define internal i1 @userns() {
-  %buf = alloca [64 x i8]
-  %u = call i32 @c_getuid()
-  %g = call i32 @c_getgid()
-  %flag = call i32 @c_CLONE_NEWUSER()
-  %rc = call i32 @c_unshare(i32 %flag)
-  %ok = icmp eq i32 %rc, 0
-  br i1 %ok, label %setup, label %fail
-setup:
-  call i32 @c_snprintf(ptr %buf, i64 64, ptr @mapping, i32 %u, i32 0, i32 0)
-  %a = call i1 @write_file(i32 -1, ptr @uid, ptr %buf)
-  %b = call i1 @write_file(i32 -1, ptr @groups, ptr @deny)
-  call i32 @c_snprintf(ptr %buf, i64 64, ptr @mapping, i32 %g, i32 0, i32 0)
-  %c = call i1 @write_file(i32 -1, ptr @gid, ptr %buf)
-  %ab = and i1 %a, %b
-  %result = and i1 %ab, %c
-  ret i1 %result
-fail:
-  ret i1 false
-}
-
 ; Require an explicitly delegated empty cgroup v2 subtree. A BPF link is
 ; held only by this process and detached automatically on exit.
 define internal i1 @attach() {
   %path = call ptr @c_getenv(ptr @cg)
   %given = icmp ne ptr %path, null
-  br i1 %given, label %open, label %fail
+  br i1 %given, label %open, label %missing
+missing:
+  call i32 @c_dprintf(i32 2, ptr @need_cgroup, ptr null)
+  ret i1 false
 open:
   %d = call i32 @c_O_DIRECTORY()
   %ce = call i32 @c_O_CLOEXEC()
@@ -170,42 +145,27 @@ fail:
 ; and Pod veths are confined to a fresh, disconnected cluster network.
 define i1 @network_start() {
   %env = call ptr @c_getenv(ptr @mode)
-  %unset = icmp eq ptr %env, null
-  br i1 %unset, label %disabled, label %choose
-choose:
-  %cmp = call i32 @c_strcmp(ptr %env, ptr @isolated)
-  %off = icmp eq i32 %cmp, 0
-  br i1 %off, label %disabled, label %which
-disabled:
-  %images = load i1, ptr @catalog
-  br i1 %images, label %incompatible, label %done
-incompatible:
-  call i32 @c_dprintf(i32 2, ptr @mode_error, ptr null)
-  ret i1 false
-which:
   %bundle = call ptr @c_getenv(ptr @bundle_env)
-  %none = icmp eq ptr %bundle, null
-  br i1 %none, label %select, label %check
+  %images = load i1, ptr @catalog
+  %single = icmp ne ptr %bundle, null
+  %workloads = or i1 %single, %images
+  %explicit = icmp ne ptr %env, null
+  br i1 %explicit, label %select, label %auto
+auto:
+  br i1 %workloads, label %check, label %done
+select:
+  %e = call i32 @c_strcmp(ptr %env, ptr @ebpf)
+  %kernel = icmp eq i32 %e, 0
+  br i1 %kernel, label %check, label %fail
 check:
+  br i1 %single, label %bundle_config, label %bpf
+bundle_config:
   %rd = call i32 @c_R_OK()
   %exists = call i32 @c_access(ptr @config, i32 %rd)
   %config_ok = icmp eq i32 %exists, 0
-  br i1 %config_ok, label %select, label %fail
-select:
-  %r = call i32 @c_strcmp(ptr %env, ptr @rootless)
-  %user = icmp eq i32 %r, 0
-  br i1 %user, label %local, label %test
-test:
-  %e = call i32 @c_strcmp(ptr %env, ptr @ebpf)
-  %kernel = icmp eq i32 %e, 0
-  br i1 %kernel, label %bpf, label %fail
-local:
-  %mapped = call i1 @userns()
-  store i32 1, ptr @network_mode
-  br i1 %mapped, label %create, label %fail
+  br i1 %config_ok, label %bpf, label %fail
 bpf:
   %attached = call i1 @attach()
-  store i32 2, ptr @network_mode
   br i1 %attached, label %create, label %fail
 create:
   %catalog = load i1, ptr @catalog
@@ -225,11 +185,22 @@ netns:
   br i1 %ok, label %init, label %fail
 init:
   %ready = call i1 @batch_ip(ptr @bridge, i32 0, i32 0, i32 0)
-  br i1 %ready, label %done, label %fail
+  br i1 %ready, label %gateway, label %fail
+gateway:
+  ; The HTTPS listener is already bound on host loopback. Create its
+  ; upstream sockets under the same Service hooks as other cluster clients.
+  %hosts = load ptr, ptr @gateway_hosts
+  %active = icmp ne ptr %hosts, null
+  br i1 %active, label %enroll_gateway, label %done
+enroll_gateway:
+  %dir = load i32, ptr @cgroup
+  %joined = call i1 @write_file(i32 %dir, ptr @procs, ptr @join)
+  br i1 %joined, label %done, label %fail
 done:
   ret i1 true
 fail:
-  call i32 @c_dprintf(i32 2, ptr @errmsg, ptr %env)
+  %reported = select i1 %explicit, ptr %env, ptr @ebpf
+  call i32 @c_dprintf(i32 2, ptr @errmsg, ptr %reported)
   ret i1 false
 }
 
@@ -275,22 +246,17 @@ connect:
   br i1 %complete, label %join, label %fail
 join:
   %dir = load i32, ptr @cgroup
-  %attached = icmp sge i32 %dir, 0
-  br i1 %attached, label %move, label %done
-move:
   %registered = call i1 @policy_identity(i32 %slot)
   br i1 %registered, label %enroll, label %fail
 enroll:
   %moved = call i1 @write_file(i32 %dir, ptr @procs, ptr @join)
   ret i1 %moved
-done:
-  ret i1 true
 fail:
   ret i1 false
 }
 
 ; Multi-container Pods pin one network namespace until all sibling
-; launchers have inherited the descriptor. Never move the API thread.
+; launchers have inherited the descriptor. Only the optional gateway also needs Service hooks.
 @task_netns = private constant [16 x i8] c"/proc/%d/ns/net\00"
 define i32 @shared_network(i32 %slot) {
   %pair = alloca [2 x i32]
@@ -349,13 +315,8 @@ define i1 @enter_network(i32 %fd) {
   br i1 %ok, label %join, label %fail
 join:
   %dir = load i32, ptr @cgroup
-  %attached = icmp sge i32 %dir, 0
-  br i1 %attached, label %move, label %done
-move:
   %moved = call i1 @write_file(i32 %dir, ptr @procs, ptr @join)
   ret i1 %moved
-done:
-  ret i1 true
 fail:
   ret i1 false
 }

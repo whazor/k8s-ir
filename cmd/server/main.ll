@@ -47,7 +47,7 @@ declare i1 @gateway_start(ptr)
 declare void @gateway_announce()
 declare i1 @network_start()
 declare i1 @auth_enabled()
-@network_mode = external global i32
+@service_fd = external global i32
 @control_plane = external constant i8
 @service_address = private constant [10 x i8] c"10.43.0.1\00"
 @bridge_address = private constant [10 x i8] c"10.42.0.1\00"
@@ -196,7 +196,7 @@ internal:
 @restore_dir = private constant [9 x i8] c"/runtime\00"
 @restore_images = private constant [14 x i8] c"K8S_IR_IMAGES\00"
 @restore_network = private constant [15 x i8] c"K8S_IR_NETWORK\00"
-@restore_mode = private constant [9 x i8] c"rootless\00"
+@restore_mode = private constant [5 x i8] c"ebpf\00"
 declare i1 @runtime_configure(ptr, ptr)
 define internal void @checkpoint(i32 %sig, i16 %flags, ptr %base) {
   call i32 @c_event_base_loopbreak(ptr %base)
@@ -312,8 +312,8 @@ sync:
 cluster_api:
   ; Only serve Pods on the private network when TLS and authentication
   ; were both configured. The original socket remains on host loopback.
-  %mode = load i32, ptr @network_mode
-  %connected = icmp ne i32 %mode, 0
+  %map = load i32, ptr @service_fd
+  %connected = icmp sge i32 %map, 0
   %protected = call i1 @auth_enabled()
   %expose = and i1 %protected, %connected
   br i1 %expose, label %cluster_bind, label %announce
