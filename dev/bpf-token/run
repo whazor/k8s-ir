@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Explicit opt-in for trusted jobs on disposable systemd runners.
 set -euo pipefail
+(( $# )) || { echo "Usage: dev/bpf-token/run command [args...]" >&2; exit 2; }
 here="$(cd "$(dirname "$0")" && pwd)"
 helper="${K8S_IR_TOKEN_HELPER:-$here/target/debug/bpf-token}"
 [[ -x "$helper" ]] || { echo "Build $helper first (see dev/bpf-token/README.md)" >&2; exit 1; }
@@ -16,7 +17,15 @@ python=/usr/bin/python3
 if [[ -e /etc/NIXOS ]]; then
     sudo=/run/wrappers/bin/sudo
     systemd_run=/run/current-system/sw/bin/systemd-run
-    python=/run/current-system/sw/bin/python3
+    # Bazel passes its Python directly for volume recipes and as the
+    # first argument of cluster.sh for tests. Neither relies on PATH.
+    if [[ $1 == /nix/store/*/bin/python3 ]]; then
+        python="$1"
+    elif [[ ${2:-} == /nix/store/*/bin/python3 ]]; then
+        python="$2"
+    else
+        python="$(command -v python3)" || { echo "Add Python 3.12+ to PATH" >&2; exit 1; }
+    fi
 fi
 # Only the command owns the unit lifetime. A container PID 1 can ignore
 # SIGTERM, so have systemd reap the remaining subtree when the command exits.

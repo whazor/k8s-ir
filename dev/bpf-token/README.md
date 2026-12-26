@@ -11,6 +11,8 @@ It attaches the Service and policy hooks to the empty `pods` child cgroup.
 Use trusted code on a disposable Linux runner with passwordless sudo, systemd,
 Python 3.12+, user namespaces, token-aware libbpf and kernel support for BPF tokens.
 The Ubuntu GitHub Action builds the helper and provides its own libbpf.
+On NixOS, use `nix-shell -p python3 cargo rustc gcc` for interactive launches.
+Bazel tests use the project toolchain's Python interpreter.
 
 ```bash
 cargo build --locked --jobs 2 --manifest-path dev/bpf-token/Cargo.toml
